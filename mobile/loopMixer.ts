@@ -21,7 +21,7 @@ export class LoopMixer {
     this.firstFrame = this.nextStartFrame();
   }
 
-  setMix(volumes: Levels, buffers: readonly (AudioBuffer | undefined)[]) {
+  setMix(volumes: Levels, buffers: readonly (AudioBuffer | undefined)[], rampSeconds = fadeSeconds, fadeFromZero = false) {
     let frame = Math.max(this.firstFrame, Math.round(this.context.currentTime * this.context.sampleRate));
     if (buffers.some((buffer, index) => buffer && !this.gains.has(index))) {
       frame = Math.max(this.firstFrame, this.nextStartFrame());
@@ -36,7 +36,14 @@ export class LoopMixer {
         node = this.startLoop(buffer, frame, phase);
         this.gains.set(index, node);
       }
-      node?.gain.cancelAndHoldAtTime(when).linearRampToValueAtTime(volume, when + fadeSeconds);
+      if (!node) return;
+      if (fadeFromZero) {
+        node.gain.cancelScheduledValues(when);
+        node.gain.setValueAtTime(0, when);
+        node.gain.linearRampToValueAtTime(volume, when + rampSeconds);
+      } else {
+        node.gain.cancelAndHoldAtTime(when).linearRampToValueAtTime(volume, when + rampSeconds);
+      }
     });
   }
 

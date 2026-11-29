@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "com.rogersau.sleepsounds",
-      "versionCode": 9,
+      "versionCode": 10,
       "adaptiveIcon": {
         "foregroundImage": "./assets/splash-logo.png",
         "backgroundColor": "#070a0f"
@@ -37,10 +37,12 @@
         "disableStaticExternalLibs": true,
         "iosBackgroundMode": true,
         "androidForegroundService": true,
+        "androidFSStopWithTask": false,
         "androidFSTypes": ["mediaPlayback"],
         "androidPermissions": [
           "android.permission.FOREGROUND_SERVICE",
-          "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+          "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+          "android.permission.POST_NOTIFICATIONS"
         ]
       }]
     ]

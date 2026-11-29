@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { AudioContext, AudioManager, PlaybackNotificationManager } from 'react-native-audio-api';
 
 import { DEFAULT_LEVELS } from '../dist/sound-library.js';
@@ -24,13 +24,44 @@ type Session = {
   resumeAfterInterruption: boolean;
   pausedByRouteAt: number | null;
   ignoreExternalPause: boolean;
+  healAttempts: number;
+  healTimer?: ReturnType<typeof setTimeout>;
+  notificationPermissionChecked: boolean;
   mounted: boolean;
 };
 
 const metadata = { title: 'Your soundscape', artist: 'Sleep Sounds' };
-const ROUTE_RECONNECT_WINDOW_MS = 15_000;
+const ROUTE_RECONNECT_WINDOW_MS = 30_000;
+const AUTO_RESUME_FADE_SECONDS = 2.0;
+const MAX_HEAL_ATTEMPTS = 3;
+const AUTO_RESUME_REASONS = new Set(['route_reconnected', 'interruption_resume', 'context_auto_heal']);
+
+function clearHealTimer(session: Session) {
+  if (session.healTimer) {
+    clearTimeout(session.healTimer);
+    session.healTimer = undefined;
+  }
+}
+
+async function ensureNotificationPermission(session: Session) {
+  if (session.notificationPermissionChecked || Platform.OS !== 'android' || Number(Platform.Version) < 33) {
+    return;
+  }
+  session.notificationPermissionChecked = true;
+  try {
+    const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+    if (!permission) return;
+    const granted = await PermissionsAndroid.check(permission);
+    if (!granted) {
+      await PermissionsAndroid.request(permission);
+    }
+  } catch {
+    // Playback should still proceed even if notifications are denied.
+  }
+}
 
 async function closeAudio(session: Session) {
+  clearHealTimer(session);
   const context = session.context;
   session.mixer?.timer.cancelSignal();
   session.context = undefined;
@@ -58,6 +89,8 @@ export function useSoundscape() {
     resumeAfterInterruption: false,
     pausedByRouteAt: null,
     ignoreExternalPause,
+    healAttempts: 0,
+    notificationPermissionChecked: false,
     mounted: false,
   }).current;
   const [playing, setPlaying] = useState(false);
@@ -75,6 +108,7 @@ export function useSoundscape() {
   }, [session]);
 
   const requestPlayback = useCallback(function request(play: boolean, reason = 'user', interrupted = false) {
+    clearHealTimer(session);
     if (!interrupted) {
       session.resumeAfterInterruption = false;
       session.pausedByRouteAt = null;
@@ -84,9 +118,13 @@ export function useSoundscape() {
       setError('Turn up a sound to start listening.');
       return;
     }
+    const softFadeIn = play && AUTO_RESUME_REASONS.has(reason);
     appendPlaybackLog(play ? 'play' : 'pause', reason);
     session.wantsPlayback = play;
-    if (play) setTimerFinished(false);
+    if (play) {
+      session.healAttempts = 0;
+      setTimerFinished(false);
+    }
     const command = ++session.command;
     const current = () => session.mounted && session.command === command;
     setPreparing(play);
@@ -104,6 +142,9 @@ export function useSoundscape() {
         }
         return;
       }
+
+      await ensureNotificationPermission(session);
+      if (!current()) return;
 
       const { levels, boost } = session.mix;
       const { volumes } = masterMix(levels, boost);
@@ -123,12 +164,47 @@ export function useSoundscape() {
 
       context.onstatechange = () => {
         appendPlaybackLog('context_state', context.state);
-        if (session.mounted) setPlaying(context.state === 'running');
+        if (!session.mounted) return;
+        const isRunning = context.state === 'running';
+        setPlaying(isRunning);
+        if (isRunning) {
+          session.healAttempts = 0;
+          clearHealTimer(session);
+        } else if (
+          context.state === 'suspended'
+          && session.wantsPlayback
+          && session.healAttempts < MAX_HEAL_ATTEMPTS
+          && !session.healTimer
+        ) {
+          const attempt = ++session.healAttempts;
+          appendPlaybackLog('context_auto_heal', `attempt ${attempt}/${MAX_HEAL_ATTEMPTS}`);
+          session.healTimer = setTimeout(() => {
+            session.healTimer = undefined;
+            if (!session.mounted || !session.wantsPlayback || session.context !== context) return;
+            void context.resume().then(() => {
+              if (session.mounted && session.wantsPlayback && session.mixer) {
+                const { volumes: currentVolumes } = masterMix(session.mix.levels, session.mix.boost);
+                void loadActiveLayers(currentVolumes).then(currentBuffers => {
+                  if (session.mounted && session.wantsPlayback && session.mixer) {
+                    session.mixer.setMix(currentVolumes, currentBuffers, AUTO_RESUME_FADE_SECONDS, true);
+                  }
+                }).catch(() => {});
+              }
+            }).catch(err => {
+              appendPlaybackLog('heal_failed', err instanceof Error ? err.message : String(err));
+            });
+          }, 1200 * attempt);
+        }
       };
+
       await context.resume();
       if (!current()) return;
       session.mixer ??= new LoopMixer(context);
-      session.mixer.setMix(volumes, buffers);
+      if (softFadeIn) {
+        session.mixer.setMix(volumes, buffers, AUTO_RESUME_FADE_SECONDS, true);
+      } else {
+        session.mixer.setMix(volumes, buffers);
+      }
       const timer = session.mixer.timer;
       const { minutes, fadeSeconds } = session.timerSettings;
       if (minutes && (timer.remaining ?? 0) <= 0) {
@@ -188,7 +264,9 @@ export function useSoundscape() {
           requestPlayback(false, 'interruption', true);
         } else if (type === 'ended' && session.resumeAfterInterruption) {
           session.resumeAfterInterruption = false;
-          if (shouldResume) requestPlayback(true, 'interruption_resume');
+          if (shouldResume || session.ignoreExternalPause) {
+            requestPlayback(true, 'interruption_resume');
+          }
         }
       }),
     ];
@@ -198,6 +276,7 @@ export function useSoundscape() {
       session.mounted = false;
       session.wantsPlayback = false;
       session.command++;
+      clearHealTimer(session);
       session.pending = session.pending.then(() => closeAudio(session));
     };
   }, [requestPlayback, session]);
