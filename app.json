@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "com.rogersau.sleepsounds",
-      "versionCode": 7
+      "versionCode": 8
     },
     "ios": {
       "bundleIdentifier": "com.rogersau.sleepsounds",

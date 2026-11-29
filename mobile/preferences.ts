@@ -9,6 +9,7 @@ const preferences = new File(Paths.document, 'sleep-sounds-mix.json');
 const timerFile = new File(Paths.document, 'sleep-sounds-timer.json');
 const mixesFile = new File(Paths.document, 'sleep-sounds-presets.json');
 const logFile = new File(Paths.document, 'sleep-sounds-log.json');
+const optionsFile = new File(Paths.document, 'sleep-sounds-options.json');
 
 export type PlaybackLogEntry = {
   time: number;
@@ -87,5 +88,21 @@ export function clearPlaybackLog() {
     logFile.write('[]');
   } catch {
     // Ignore storage errors when clearing log.
+  }
+}
+
+export function readIgnoreExternalPause(): boolean {
+  try {
+    return Boolean(JSON.parse(optionsFile.textSync())?.ignoreExternalPause);
+  } catch {
+    return false;
+  }
+}
+
+export function saveIgnoreExternalPause(enabled: boolean) {
+  try {
+    optionsFile.write(JSON.stringify({ ignoreExternalPause: enabled }));
+  } catch {
+    // Keep the setting in memory for this session.
   }
 }

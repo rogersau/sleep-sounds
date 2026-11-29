@@ -6,7 +6,10 @@ import { DEFAULT_LEVELS } from '../dist/sound-library.js';
 import type { TimerSettings } from '../dist/session-settings.js';
 import { LoopMixer } from './loopMixer';
 import { masterMix, type Levels } from './mix';
-import { appendPlaybackLog, readTimerSettings, saveTimerSettings } from './preferences';
+import {
+  appendPlaybackLog, readIgnoreExternalPause, readTimerSettings,
+  saveIgnoreExternalPause, saveTimerSettings,
+} from './preferences';
 import { loadActiveLayers, sampleRate } from './tracks';
 
 type Mix = { levels: Levels; boost: number };
@@ -20,6 +23,7 @@ type Session = {
   wantsPlayback: boolean;
   resumeAfterInterruption: boolean;
   pausedByRouteAt: number | null;
+  ignoreExternalPause: boolean;
   mounted: boolean;
 };
 
@@ -44,6 +48,7 @@ async function closeAudio(session: Session) {
 
 export function useSoundscape() {
   const [timerSettings, setTimerSettings] = useState(readTimerSettings);
+  const [ignoreExternalPause, setIgnoreExternalPauseState] = useState(readIgnoreExternalPause);
   const session = useRef<Session>({
     mix: { levels: DEFAULT_LEVELS, boost: 100 },
     timerSettings,
@@ -52,6 +57,7 @@ export function useSoundscape() {
     wantsPlayback: false,
     resumeAfterInterruption: false,
     pausedByRouteAt: null,
+    ignoreExternalPause,
     mounted: false,
   }).current;
   const [playing, setPlaying] = useState(false);
@@ -153,7 +159,14 @@ export function useSoundscape() {
     });
     const subscriptions = [
       PlaybackNotificationManager.addEventListener('playbackNotificationPlay', () => requestPlayback(true, 'notification')),
-      PlaybackNotificationManager.addEventListener('playbackNotificationPause', () => requestPlayback(false, 'notification')),
+      PlaybackNotificationManager.addEventListener('playbackNotificationPause', () => {
+        if (session.ignoreExternalPause && session.wantsPlayback) {
+          appendPlaybackLog('ignored_pause', 'headphone_or_notification');
+          void PlaybackNotificationManager.show({ ...metadata, state: 'playing' }).catch(() => {});
+          return;
+        }
+        requestPlayback(false, 'notification');
+      }),
       AudioManager.addSystemEventListener('routeChange', ({ reason }) => {
         appendPlaybackLog('route_change', `${reason} (playing=${session.wantsPlayback})`);
         if (reason === 'OldDeviceUnavailable' && session.wantsPlayback) {
@@ -241,5 +254,16 @@ export function useSoundscape() {
     });
   }
 
-  return { playing, preparing, error, toggle, updateMix, timerSettings, timerRemaining, timerFinished, updateTimer };
+  function setIgnoreExternalPause(enabled: boolean) {
+    session.ignoreExternalPause = enabled;
+    setIgnoreExternalPauseState(enabled);
+    saveIgnoreExternalPause(enabled);
+    appendPlaybackLog('setting', `ignore_headphone_pause=${enabled}`);
+  }
+
+  return {
+    playing, preparing, error, toggle, updateMix,
+    timerSettings, timerRemaining, timerFinished, updateTimer,
+    ignoreExternalPause, setIgnoreExternalPause,
+  };
 }

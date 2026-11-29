@@ -4,7 +4,10 @@ import { AudioSleepTimer } from '../dist/audio-sleep-timer.js';
 import { DEFAULT_LEVELS } from '../dist/sound-library.js';
 import type { TimerSettings } from '../dist/session-settings.js';
 import { masterMix, type Levels } from './mix';
-import { appendPlaybackLog, readTimerSettings, saveTimerSettings } from './preferences.web';
+import {
+  appendPlaybackLog, readIgnoreExternalPause, readTimerSettings,
+  saveIgnoreExternalPause, saveTimerSettings,
+} from './preferences.web';
 import { loadActiveLayers } from './tracks.web';
 
 type Mix = { levels: Levels; boost: number };
@@ -60,6 +63,7 @@ type Session = {
   pending: Promise<void>;
   command: number;
   wantsPlayback: boolean;
+  ignoreExternalPause: boolean;
   mounted: boolean;
 };
 
@@ -70,12 +74,14 @@ function createAudioContext(): AudioContext {
 
 export function useSoundscape() {
   const [timerSettings, setTimerSettings] = useState(readTimerSettings);
+  const [ignoreExternalPause, setIgnoreExternalPauseState] = useState(readIgnoreExternalPause);
   const session = useRef<Session>({
     mix: { levels: DEFAULT_LEVELS, boost: 100 },
     timerSettings,
     pending: Promise.resolve(),
     command: 0,
     wantsPlayback: false,
+    ignoreExternalPause,
     mounted: false,
   }).current;
   const [playing, setPlaying] = useState(false);
@@ -170,9 +176,17 @@ export function useSoundscape() {
           artist: 'Sleep Sounds',
           album: 'Sleep Sounds',
         });
-        navigator.mediaSession.setActionHandler('play', () => requestPlayback(true));
-        navigator.mediaSession.setActionHandler('pause', () => requestPlayback(false));
-        navigator.mediaSession.setActionHandler('stop', () => requestPlayback(false));
+        const handleExternalPause = () => {
+          if (session.ignoreExternalPause && session.wantsPlayback) {
+            appendPlaybackLog('ignored_pause', 'media_key');
+            navigator.mediaSession.playbackState = 'playing';
+            return;
+          }
+          requestPlayback(false, 'media_key');
+        };
+        navigator.mediaSession.setActionHandler('play', () => requestPlayback(true, 'media_key'));
+        navigator.mediaSession.setActionHandler('pause', handleExternalPause);
+        navigator.mediaSession.setActionHandler('stop', handleExternalPause);
       } catch {
         // Ignore unsupported media session environments.
       }
@@ -242,5 +256,16 @@ export function useSoundscape() {
     });
   }
 
-  return { playing, preparing, error, toggle, updateMix, timerSettings, timerRemaining, timerFinished, updateTimer };
+  function setIgnoreExternalPause(enabled: boolean) {
+    session.ignoreExternalPause = enabled;
+    setIgnoreExternalPauseState(enabled);
+    saveIgnoreExternalPause(enabled);
+    appendPlaybackLog('setting', `ignore_headphone_pause=${enabled}`);
+  }
+
+  return {
+    playing, preparing, error, toggle, updateMix,
+    timerSettings, timerRemaining, timerFinished, updateTimer,
+    ignoreExternalPause, setIgnoreExternalPause,
+  };
 }

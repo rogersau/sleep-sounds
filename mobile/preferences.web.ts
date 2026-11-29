@@ -9,6 +9,7 @@ const MIX_KEY = 'sleepSoundsMixV8';
 const TIMER_KEY = 'sleepSoundsTimer';
 const MIXES_KEY = 'sleepSoundsSavedMixes';
 const LOG_KEY = 'sleepSoundsPlaybackLog';
+const OPTIONS_KEY = 'sleepSoundsOptions';
 
 export type PlaybackLogEntry = {
   time: number;
@@ -101,5 +102,22 @@ export function clearPlaybackLog() {
     getStorage()?.removeItem(LOG_KEY);
   } catch {
     // Ignore storage errors when clearing log.
+  }
+}
+
+export function readIgnoreExternalPause(): boolean {
+  try {
+    const raw = getStorage()?.getItem(OPTIONS_KEY);
+    return Boolean(raw ? JSON.parse(raw)?.ignoreExternalPause : false);
+  } catch {
+    return false;
+  }
+}
+
+export function saveIgnoreExternalPause(enabled: boolean) {
+  try {
+    getStorage()?.setItem(OPTIONS_KEY, JSON.stringify({ ignoreExternalPause: enabled }));
+  } catch {
+    // Keep the setting in memory for this session.
   }
 }

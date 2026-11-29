@@ -1,6 +1,6 @@
 import Slider from '@react-native-community/slider';
 import { useState } from 'react';
-import { Image, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -300,6 +300,24 @@ function PlayerScreen() {
       </BottomSheet>
 
       <BottomSheet visible={sheet === 'settings'} title="Settings" onClose={() => setSheet(null)}>
+        <View style={styles.settingCard}>
+          <View style={styles.switchRow}>
+            <View style={styles.switchCopy}>
+              <Text style={styles.levelTitle}>Ignore headphone pause</Text>
+              <Text style={styles.small}>
+                Keep playing if your sleep headphones or lock-screen pause button is pressed accidentally. You can still pause inside the app.
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="Ignore headphone pause"
+              value={audio.ignoreExternalPause}
+              onValueChange={audio.setIgnoreExternalPause}
+              trackColor={{ false: colors.hairlineStrong, true: 'rgba(140, 196, 255, 0.45)' }}
+              thumbColor={audio.ignoreExternalPause ? '#8cc4ff' : colors.muted}
+            />
+          </View>
+        </View>
+
         <VolumeControl
           title="Volume boost"
           description={boostDescription}
@@ -561,6 +579,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'baseline',
     gap: 10,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  switchCopy: {
+    flex: 1,
+    gap: 4,
   },
   levelTitle: {
     color: colors.text,
