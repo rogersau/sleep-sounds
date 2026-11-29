@@ -30,6 +30,8 @@ const SOUND_SVGS = {
   pink: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4.5 10.2v3.6M8.25 7.2v9.6M12 4.8v14.4M15.75 7.8v8.4M19.5 10v4"/></svg>',
   brown: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5.2 12.5v4M9.7 9.5v8M14.3 8v10M18.8 11v6"/></svg>',
   white: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M3.6 9.8v4.4M6.4 6.2v11.6M9.2 10.5v3M12 5v14M14.8 8.5v7M17.6 6.5v11M20.4 9.8v4.4"/></svg>',
+  thunder: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 13.5A3.7 3.7 0 0 1 5.8 6.3a5.2 5.2 0 0 1 9.8-1.1A3.9 3.9 0 0 1 17 13.5"/><path d="M13 11.8L9.8 16.2h3.6l-2.8 4.6"/></svg>',
+  jungle: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4L5.2 11.5h2.4L4 17.2h11l-3.6-5.7h2.4L9.5 4zM9.5 17.2v3.3"/><path d="M16.8 8.2l-2.6 5M16.8 8.2l3 5.6h-2.2l2.8 3.7H15M16.8 17.5v3"/></svg>',
 };
 
 function setupSheets() {

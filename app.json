@@ -22,7 +22,11 @@
     },
     "android": {
       "package": "com.rogersau.sleepsounds",
-      "versionCode": 8
+      "versionCode": 9,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/splash-logo.png",
+        "backgroundColor": "#070a0f"
+      }
     },
     "ios": {
       "bundleIdentifier": "com.rogersau.sleepsounds",

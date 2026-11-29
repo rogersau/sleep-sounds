@@ -16,10 +16,17 @@ const SOUNDS = /** @type {const} */ ([
     version: 14, credit: 'KayleRustone', source: 'https://freesound.org/people/KayleRustone/sounds/474977/'},
   {id: 'coffee-shop', title: 'Coffee shop', group: 'Ambience', description: 'Soft café chatter and movement behind the counter.', seconds: 64,
     version: 14, credit: 'AwenAudio', source: 'https://freesound.org/people/AwenAudio/sounds/403064/'},
+  {id: 'thunder', title: 'Thunder', group: 'Nature', description: 'Distant rolling thunder.', seconds: 64,
+    version: 18, credit: 'TRP', source: 'https://freesound.org/people/TRP/sounds/717890/'},
+  {id: 'jungle', title: 'Night jungle', group: 'Nature', description: 'Costa Rica cloud forest at night.', seconds: 64,
+    version: 18, credit: 'sethlind', source: 'https://freesound.org/people/sethlind/sounds/332722/'},
 ]);
 const SOUND_GROUPS = ['Nature', 'Ambience', 'Noise'];
 const PRESETS = /** @type {const} */ ([
   {id: 'rain', title: 'Rain only', mix: {rain: 70}},
+  {id: 'storm', title: 'Storm', mix: {rain: 65, thunder: 45}},
+  {id: 'jungle', title: 'Night jungle', mix: {jungle: 65}},
+  {id: 'rainforest', title: 'Rainforest', mix: {rain: 45, jungle: 50}},
   {id: 'coast', title: 'Coast', mix: {ocean: 70}},
   {id: 'fireside', title: 'Fireside', mix: {fireplace: 65}},
   {id: 'creek', title: 'Creekside', mix: {stream: 70}},

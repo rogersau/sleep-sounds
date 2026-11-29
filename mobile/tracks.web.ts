@@ -17,6 +17,8 @@ const assets: Record<Layer, number> = {
   airplane: require('../dist/airplane.wav'),
   train: require('../dist/train.wav'),
   'coffee-shop': require('../dist/coffee-shop.wav'),
+  thunder: require('../dist/thunder.wav'),
+  jungle: require('../dist/jungle.wav'),
 };
 
 const decodedByContext = new WeakMap<AudioContext, Map<Layer, Promise<AudioBuffer>>>();

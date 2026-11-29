@@ -38,6 +38,8 @@ export const soundAccents: Record<string, SoundAccent> = {
   pink: { accent: '#e0b0f2', fill: 'rgba(212, 156, 232, 0.22)', border: 'rgba(224, 176, 242, 0.36)' },
   brown: { accent: '#d8b594', fill: 'rgba(201, 162, 126, 0.22)', border: 'rgba(216, 181, 148, 0.36)' },
   white: { accent: '#bac9fa', fill: 'rgba(165, 184, 245, 0.22)', border: 'rgba(186, 201, 250, 0.36)' },
+  thunder: { accent: '#a89cf7', fill: 'rgba(168, 156, 247, 0.23)', border: 'rgba(168, 156, 247, 0.38)' },
+  jungle: { accent: '#66d99a', fill: 'rgba(102, 217, 154, 0.22)', border: 'rgba(102, 217, 154, 0.36)' },
 };
 
 export const defaultSoundAccent: SoundAccent = soundAccents.rain;

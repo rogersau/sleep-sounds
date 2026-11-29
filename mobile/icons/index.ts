@@ -11,6 +11,8 @@ export const soundIcons: Record<string, ImageSourcePropType> = {
   pink: require('./pink.png'),
   brown: require('./brown.png'),
   white: require('./white.png'),
+  thunder: require('./thunder.png'),
+  jungle: require('./jungle.png'),
 };
 
 export const uiIcons = {

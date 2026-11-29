@@ -28,6 +28,10 @@ RECORDINGS = {
               16, 0.06, 0.0, 0.09, 17.54 / 16),
     "coffee-shop": ("coffee-shop-awenaudio.mp3", "b9ac2765ae67dba69a579babf01fa6773e907278f0c1c588bffb7eb81906278b",
                     64, 3.5, 20.5, 0.085, 1),
+    "thunder": ("thunder-trp.mp3", "9fef0328de54f0555625235c2a8cc6a76f90f90a8c57df6e9be2f07bda591afe",
+                64, 3.0, 0.5, 0.10, 1),
+    "jungle": ("jungle-sethlind.mp3", "a39db9e3fed297e7fdda099de738fbcfa3e62bb200c38bd3bcd1c5b816efd6ea",
+               64, 3.0, 16.0, 0.11, 1),
 }
 
 
@@ -76,7 +80,7 @@ def library():
         if len(raw) != length + fade:
             raise ValueError(f"{name} source is too short")
         raw -= np.mean(raw, axis=0)
-        if name in ("ocean", "fireplace", "train", "coffee-shop"):
+        if name in ("ocean", "fireplace", "train", "coffee-shop", "thunder", "jungle"):
             # Soften loud transients while keeping the room tone and rhythmic sounds.
             ceiling = 4 * np.sqrt(np.mean(raw ** 2))
             raw = ceiling * np.tanh(raw / ceiling)

@@ -285,6 +285,8 @@ h1 {
 .sound-tile[data-sound="pink"] { --tile-accent: #e0b0f2; --tile-fill: rgba(212, 156, 232, 0.20); --tile-border: rgba(224, 176, 242, 0.36); }
 .sound-tile[data-sound="brown"] { --tile-accent: #d8b594; --tile-fill: rgba(201, 162, 126, 0.20); --tile-border: rgba(216, 181, 148, 0.36); }
 .sound-tile[data-sound="white"] { --tile-accent: #bac9fa; --tile-fill: rgba(165, 184, 245, 0.20); --tile-border: rgba(186, 201, 250, 0.36); }
+.sound-tile[data-sound="thunder"] { --tile-accent: #a89cf7; --tile-fill: rgba(168, 156, 247, 0.22); --tile-border: rgba(168, 156, 247, 0.38); }
+.sound-tile[data-sound="jungle"] { --tile-accent: #66d99a; --tile-fill: rgba(102, 217, 154, 0.21); --tile-border: rgba(102, 217, 154, 0.36); }
 
 /* ── Tactile full-card sound tiles ── */
 .sound-tiles {

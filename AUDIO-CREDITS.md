@@ -18,4 +18,8 @@ This app uses [OpenMMO's 37-second edit](https://github.com/Julian-adv/OpenMMO/b
 
 **Coffee shop:** [Coffee Shop Ambience](https://freesound.org/people/AwenAudio/sounds/403064/) by AwenAudio, released under CC0 1.0. The bundled high-quality preview `audio-source/coffee-shop-awenaudio.mp3` has SHA-256 `b9ac2765ae67dba69a579babf01fa6773e907278f0c1c588bffb7eb81906278b`.
 
+**Thunder:** [230823 Thunder, dry distant rolling, R-07 EM272s, Stratford 12pm](https://freesound.org/people/TRP/sounds/717890/) by TRP, released under CC0 1.0. The bundled high-quality preview `audio-source/thunder-trp.mp3` has SHA-256 `9fef0328de54f0555625235c2a8cc6a76f90f90a8c57df6e9be2f07bda591afe`.
+
+**Night jungle:** [Costa Rica cloud forest at night.wav](https://freesound.org/people/sethlind/sounds/332722/) by sethlind, released under CC0 1.0. The bundled high-quality preview `audio-source/jungle-sethlind.mp3` has SHA-256 `a39db9e3fed297e7fdda099de738fbcfa3e62bb200c38bd3bcd1c5b816efd6ea`.
+
 `python3 generate.py --library` reproduces the additional recordings and brown and white noise using FFmpeg and NumPy. It resamples and crossfades the recordings, softens loud hits, and keeps the train rhythm in a 16-second loop. The other recordings it generates loop every 64 seconds. Brown and white noise use seeded generation to produce 32-second loops.

@@ -17,6 +17,8 @@ STEMS = {
     "airplane": (64, 0.06, 4),
     "train": (16, 0.04, 8),
     "coffee-shop": (64, 0.03, 10),
+    "thunder": (64, 0.01, 25),
+    "jungle": (64, 0.03, 12),
 }
 
 for name, (seconds, minimum_rms, maximum_variation) in STEMS.items():
