@@ -8,11 +8,14 @@ on:
       - '.github/workflows/android-apk.yml'
       - 'App.tsx'
       - 'app.json'
+      - 'assets/**'
       - 'dist/**'
       - 'index.ts'
+      - 'metro.config.js'
       - 'mobile/**'
       - 'package.json'
       - 'package-lock.json'
+      - 'plugins/**'
       - 'tests/mobile/**'
       - 'tsconfig.json'
 
@@ -57,8 +60,20 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
 
+      - name: Prepare release signing keystore
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "SLEEP_SOUNDS_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
       - name: Build the release APK
         working-directory: android
+        env:
+          SLEEP_SOUNDS_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          SLEEP_SOUNDS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SLEEP_SOUNDS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon --max-workers=2
 
       - name: Verify the APK signature

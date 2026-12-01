@@ -1,0 +1,4 @@
+- Added Volume modulation (Off, Subtle, Gentle, Deep) for organic slow swells
+- Added Thunder and Night jungle sounds plus Storm, Night jungle, and Rainforest presets
+- Added Ignore headphone pause toggle, overnight auto-heal, gentle resume fade-in, and Playback log
+- Redesigned Midnight Obsidian UI and adaptive app icon

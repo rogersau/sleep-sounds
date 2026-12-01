@@ -114,7 +114,7 @@ export function clearPlaybackLog() {
   }
 }
 
-function readOptions(): { ignoreExternalPause?: boolean; modulation?: ModulationMode } {
+function readOptions(): { ignoreExternalPause?: boolean; modulation?: ModulationMode; showPlaybackLog?: boolean } {
   try {
     const raw = getStorage()?.getItem(OPTIONS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
@@ -124,7 +124,7 @@ function readOptions(): { ignoreExternalPause?: boolean; modulation?: Modulation
   }
 }
 
-function writeOptions(patch: { ignoreExternalPause?: boolean; modulation?: ModulationMode }) {
+function writeOptions(patch: { ignoreExternalPause?: boolean; modulation?: ModulationMode; showPlaybackLog?: boolean }) {
   try {
     getStorage()?.setItem(OPTIONS_KEY, JSON.stringify({ ...readOptions(), ...patch }));
   } catch {
@@ -147,4 +147,12 @@ export function readModulation(): ModulationMode {
 
 export function saveModulation(mode: ModulationMode) {
   writeOptions({ modulation: mode });
+}
+
+export function readShowPlaybackLog(): boolean {
+  return Boolean(readOptions().showPlaybackLog);
+}
+
+export function saveShowPlaybackLog(enabled: boolean) {
+  writeOptions({ showPlaybackLog: enabled });
 }

@@ -7,18 +7,18 @@ import type { Levels } from './mix';
 export const sampleRate = 24_000;
 type Layer = (typeof SOUNDS)[number]['id'];
 const assets: Record<Layer, number> = {
-  rain: require('../dist/rain.wav'),
-  pink: require('../dist/pink.wav'),
-  ocean: require('../dist/ocean.wav'),
-  fireplace: require('../dist/fireplace.wav'),
-  stream: require('../dist/stream.wav'),
-  brown: require('../dist/brown.wav'),
-  white: require('../dist/white.wav'),
-  airplane: require('../dist/airplane.wav'),
-  train: require('../dist/train.wav'),
-  'coffee-shop': require('../dist/coffee-shop.wav'),
-  thunder: require('../dist/thunder.wav'),
-  jungle: require('../dist/jungle.wav'),
+  rain: require('./audio/rain.ogg'),
+  pink: require('./audio/pink.ogg'),
+  ocean: require('./audio/ocean.ogg'),
+  fireplace: require('./audio/fireplace.ogg'),
+  stream: require('./audio/stream.ogg'),
+  brown: require('./audio/brown.ogg'),
+  white: require('./audio/white.ogg'),
+  airplane: require('./audio/airplane.ogg'),
+  train: require('./audio/train.ogg'),
+  'coffee-shop': require('./audio/coffee-shop.ogg'),
+  thunder: require('./audio/thunder.ogg'),
+  jungle: require('./audio/jungle.ogg'),
 };
 const buffers = new Map<Layer, Promise<AudioBuffer>>();
 

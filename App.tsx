@@ -11,8 +11,8 @@ import { MiniPlayer } from './mobile/MiniPlayer';
 import { SoundTile } from './mobile/SoundTile';
 import { uiIcons } from './mobile/icons';
 import {
-  clearPlaybackLog, MODULATION_MODES, readLevels, readPlaybackLog, saveLevels,
-  type ModulationMode, type PlaybackLogEntry,
+  clearPlaybackLog, MODULATION_MODES, readLevels, readPlaybackLog, readShowPlaybackLog,
+  saveLevels, saveShowPlaybackLog, type ModulationMode, type PlaybackLogEntry,
 } from './mobile/preferences';
 import { useSoundscape } from './mobile/useSoundscape';
 import { masterMix, type Levels } from './mobile/mix';
@@ -100,14 +100,21 @@ function PlayerScreen() {
   const [boost, setBoost] = useState(100);
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'timer' | 'saved' | 'settings' | null>(null);
+  const [showPlaybackLog, setShowPlaybackLog] = useState(readShowPlaybackLog);
   const [playbackLog, setPlaybackLog] = useState<PlaybackLogEntry[]>([]);
   const [linkError, setLinkError] = useState(false);
   const [draggingSound, setDraggingSound] = useState(false);
   const audio = useSoundscape();
 
   function openSettings() {
-    setPlaybackLog(readPlaybackLog());
+    if (showPlaybackLog) setPlaybackLog(readPlaybackLog());
     setSheet('settings');
+  }
+
+  function togglePlaybackLog(enabled: boolean) {
+    setShowPlaybackLog(enabled);
+    saveShowPlaybackLog(enabled);
+    if (enabled) setPlaybackLog(readPlaybackLog());
   }
 
   function applyLevels(next: Levels, nextBoost = boost) {
@@ -399,34 +406,53 @@ function PlayerScreen() {
         </View>
 
         <View style={styles.settingCard}>
-          <View style={styles.logHeader}>
-            <Text style={styles.sectionLabel}>PLAYBACK LOG</Text>
-            {playbackLog.length > 0 && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Clear playback log"
-                onPress={() => {
-                  clearPlaybackLog();
-                  setPlaybackLog([]);
-                }}
-                style={({ pressed }) => [styles.logClearBtn, pressed && styles.pressed]}
-              >
-                <Text style={styles.logClearText}>Clear</Text>
-              </Pressable>
-            )}
-          </View>
-          {playbackLog.length === 0 ? (
-            <Text style={styles.small}>No events recorded yet.</Text>
-          ) : (
-            <View style={styles.logList}>
-              {playbackLog.slice(0, 20).map((entry, idx) => (
-                <Text key={`${entry.time}-${idx}`} style={styles.logLine}>
-                  <Text style={styles.logTime}>{formatLogTime(entry.time)} </Text>
-                  <Text style={styles.logEvent}>{entry.event}</Text>
-                  {entry.detail ? <Text style={styles.logDetail}> · {entry.detail}</Text> : null}
-                </Text>
-              ))}
+          <View style={styles.switchRow}>
+            <View style={styles.switchCopy}>
+              <Text style={styles.levelTitle}>Diagnostics log</Text>
+              <Text style={styles.small}>
+                Show recent playback, Bluetooth route, and interruption events for troubleshooting.
+              </Text>
             </View>
+            <Switch
+              accessibilityLabel="Diagnostics log"
+              value={showPlaybackLog}
+              onValueChange={togglePlaybackLog}
+              trackColor={{ false: colors.hairlineStrong, true: 'rgba(140, 196, 255, 0.45)' }}
+              thumbColor={showPlaybackLog ? '#8cc4ff' : colors.muted}
+            />
+          </View>
+          {showPlaybackLog && (
+            <>
+              <View style={styles.logHeader}>
+                <Text style={styles.sectionLabel}>PLAYBACK LOG</Text>
+                {playbackLog.length > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear playback log"
+                    onPress={() => {
+                      clearPlaybackLog();
+                      setPlaybackLog([]);
+                    }}
+                    style={({ pressed }) => [styles.logClearBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.logClearText}>Clear</Text>
+                  </Pressable>
+                )}
+              </View>
+              {playbackLog.length === 0 ? (
+                <Text style={styles.small}>No events recorded yet.</Text>
+              ) : (
+                <View style={styles.logList}>
+                  {playbackLog.slice(0, 20).map((entry, idx) => (
+                    <Text key={`${entry.time}-${idx}`} style={styles.logLine}>
+                      <Text style={styles.logTime}>{formatLogTime(entry.time)} </Text>
+                      <Text style={styles.logEvent}>{entry.event}</Text>
+                      {entry.detail ? <Text style={styles.logDetail}> · {entry.detail}</Text> : null}
+                    </Text>
+                  ))}
+                </View>
+              )}
+            </>
           )}
         </View>
       </BottomSheet>

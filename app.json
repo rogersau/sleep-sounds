@@ -33,6 +33,7 @@
       "supportsTablet": true
     },
     "plugins": [
+      "./plugins/withAndroidRelease",
       ["react-native-audio-api", {
         "disableStaticExternalLibs": true,
         "iosBackgroundMode": true,
