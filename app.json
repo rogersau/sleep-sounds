@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "com.rogersau.sleepsounds",
-      "versionCode": 10,
+      "versionCode": 11,
       "adaptiveIcon": {
         "foregroundImage": "./assets/splash-logo.png",
         "backgroundColor": "#070a0f"

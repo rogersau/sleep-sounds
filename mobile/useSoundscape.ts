@@ -7,8 +7,8 @@ import type { TimerSettings } from '../dist/session-settings.js';
 import { LoopMixer } from './loopMixer';
 import { masterMix, type Levels } from './mix';
 import {
-  appendPlaybackLog, readIgnoreExternalPause, readTimerSettings,
-  saveIgnoreExternalPause, saveTimerSettings,
+  appendPlaybackLog, MODULATION_DEPTHS, readIgnoreExternalPause, readModulation, readTimerSettings,
+  saveIgnoreExternalPause, saveModulation, saveTimerSettings, type ModulationMode,
 } from './preferences';
 import { loadActiveLayers, sampleRate } from './tracks';
 
@@ -24,6 +24,7 @@ type Session = {
   resumeAfterInterruption: boolean;
   pausedByRouteAt: number | null;
   ignoreExternalPause: boolean;
+  modulation: ModulationMode;
   healAttempts: number;
   healTimer?: ReturnType<typeof setTimeout>;
   notificationPermissionChecked: boolean;
@@ -80,6 +81,7 @@ async function closeAudio(session: Session) {
 export function useSoundscape() {
   const [timerSettings, setTimerSettings] = useState(readTimerSettings);
   const [ignoreExternalPause, setIgnoreExternalPauseState] = useState(readIgnoreExternalPause);
+  const [modulation, setModulationState] = useState<ModulationMode>(readModulation);
   const session = useRef<Session>({
     mix: { levels: DEFAULT_LEVELS, boost: 100 },
     timerSettings,
@@ -89,6 +91,7 @@ export function useSoundscape() {
     resumeAfterInterruption: false,
     pausedByRouteAt: null,
     ignoreExternalPause,
+    modulation,
     healAttempts: 0,
     notificationPermissionChecked: false,
     mounted: false,
@@ -199,7 +202,10 @@ export function useSoundscape() {
 
       await context.resume();
       if (!current()) return;
-      session.mixer ??= new LoopMixer(context);
+      if (!session.mixer) {
+        session.mixer = new LoopMixer(context);
+        session.mixer.setModulation(MODULATION_DEPTHS[session.modulation]);
+      }
       if (softFadeIn) {
         session.mixer.setMix(volumes, buffers, AUTO_RESUME_FADE_SECONDS, true);
       } else {
@@ -340,9 +346,18 @@ export function useSoundscape() {
     appendPlaybackLog('setting', `ignore_headphone_pause=${enabled}`);
   }
 
+  function setModulation(mode: ModulationMode) {
+    session.modulation = mode;
+    setModulationState(mode);
+    saveModulation(mode);
+    session.mixer?.setModulation(MODULATION_DEPTHS[mode]);
+    appendPlaybackLog('setting', `modulation=${mode}`);
+  }
+
   return {
     playing, preparing, error, toggle, updateMix,
     timerSettings, timerRemaining, timerFinished, updateTimer,
     ignoreExternalPause, setIgnoreExternalPause,
+    modulation, setModulation,
   };
 }

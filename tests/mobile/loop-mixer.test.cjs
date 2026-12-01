@@ -98,3 +98,32 @@ test('a shorter source joins on its own phase after rain has wrapped', () => {
   assert.equal(sources.length, 2);
   assert.equal(gains.at(-1).events.at(-1).volume, 0);
 });
+
+test('volume modulation uses slow out-of-phase LFOs bounded within headroom', () => {
+  const oscillators = [];
+  const base = audioGraph();
+  base.context.createOscillator = () => {
+    const osc = {
+      type: '',
+      frequency: { value: 0 },
+      connect() {},
+      start(when) { this.startedAt = when; },
+    };
+    oscillators.push(osc);
+    return osc;
+  };
+  const mixer = new LoopMixer(base.context);
+  mixer.setModulation(0.48);
+  mixer.setMix([0.5, 0, 0.4], [rain, undefined, ocean]);
+
+  assert.equal(oscillators.length, 2);
+  assert.equal(oscillators[0].type, 'sine');
+  assert.notEqual(oscillators[0].frequency.value, oscillators[1].frequency.value);
+  assert.ok(oscillators[0].frequency.value < 0.05);
+
+  base.context.currentTime = 10;
+  mixer.setModulation(0);
+  // modGain and lfoGain both ramp back to steady 1.0 and 0.0
+  const modTargets = base.gains.flatMap(g => g.events).filter(e => e.when === 10.8).map(e => e.volume);
+  assert.deepEqual(modTargets, [1, 0, 1, 0]);
+});

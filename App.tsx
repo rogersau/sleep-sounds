@@ -10,7 +10,10 @@ import { BottomSheet, SavedMixes, SleepTimer } from './mobile/SessionControls';
 import { MiniPlayer } from './mobile/MiniPlayer';
 import { SoundTile } from './mobile/SoundTile';
 import { uiIcons } from './mobile/icons';
-import { clearPlaybackLog, readLevels, readPlaybackLog, saveLevels, type PlaybackLogEntry } from './mobile/preferences';
+import {
+  clearPlaybackLog, MODULATION_MODES, readLevels, readPlaybackLog, saveLevels,
+  type ModulationMode, type PlaybackLogEntry,
+} from './mobile/preferences';
 import { useSoundscape } from './mobile/useSoundscape';
 import { masterMix, type Levels } from './mobile/mix';
 import { colors } from './mobile/theme';
@@ -76,6 +79,13 @@ function summarizeActive(levels: Levels) {
     count: active.length,
   };
 }
+
+const modulationLabels: Record<ModulationMode, string> = {
+  off: 'Off',
+  subtle: 'Subtle',
+  gentle: 'Gentle',
+  deep: 'Deep',
+};
 
 function formatLogTime(timestamp: number) {
   const date = new Date(timestamp);
@@ -316,6 +326,35 @@ function PlayerScreen() {
               thumbColor={audio.ignoreExternalPause ? '#8cc4ff' : colors.muted}
             />
           </View>
+        </View>
+
+        <View style={styles.settingCard}>
+          <Text style={styles.levelTitle}>Volume modulation</Text>
+          <View style={styles.modChips}>
+            {MODULATION_MODES.map(mode => {
+              const selected = audio.modulation === mode;
+              return (
+                <Pressable
+                  key={mode}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => audio.setModulation(mode)}
+                  style={({ pressed }) => [
+                    styles.modChip,
+                    selected && styles.modChipSelected,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={[styles.modChipText, selected && styles.modChipTextSelected]}>
+                    {modulationLabels[mode]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.small}>
+            Slowly swells each active sound at its own pace so the soundscape feels organic and never static.
+          </Text>
         </View>
 
         <VolumeControl
@@ -589,6 +628,33 @@ const styles = StyleSheet.create({
   switchCopy: {
     flex: 1,
     gap: 4,
+  },
+  modChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  modChip: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    justifyContent: 'center',
+  },
+  modChipSelected: {
+    backgroundColor: colors.timerActiveBg,
+    borderColor: colors.timerActiveBorder,
+  },
+  modChipText: {
+    color: colors.textSoft,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  modChipTextSelected: {
+    color: colors.text,
   },
   levelTitle: {
     color: colors.text,

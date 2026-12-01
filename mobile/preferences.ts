@@ -17,6 +17,15 @@ export type PlaybackLogEntry = {
   detail?: string;
 };
 
+export type ModulationMode = 'off' | 'subtle' | 'gentle' | 'deep';
+export const MODULATION_MODES: readonly ModulationMode[] = ['off', 'subtle', 'gentle', 'deep'];
+export const MODULATION_DEPTHS: Record<ModulationMode, number> = {
+  off: 0,
+  subtle: 0.28,
+  gentle: 0.48,
+  deep: 0.7,
+};
+
 const MAX_LOG_ENTRIES = 40;
 
 export function readLevels(): Levels {
@@ -91,18 +100,36 @@ export function clearPlaybackLog() {
   }
 }
 
-export function readIgnoreExternalPause(): boolean {
+function readOptions(): { ignoreExternalPause?: boolean; modulation?: ModulationMode } {
   try {
-    return Boolean(JSON.parse(optionsFile.textSync())?.ignoreExternalPause);
+    const parsed = JSON.parse(optionsFile.textSync());
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return false;
+    return {};
   }
 }
 
-export function saveIgnoreExternalPause(enabled: boolean) {
+function writeOptions(patch: { ignoreExternalPause?: boolean; modulation?: ModulationMode }) {
   try {
-    optionsFile.write(JSON.stringify({ ignoreExternalPause: enabled }));
+    optionsFile.write(JSON.stringify({ ...readOptions(), ...patch }));
   } catch {
     // Keep the setting in memory for this session.
   }
+}
+
+export function readIgnoreExternalPause(): boolean {
+  return Boolean(readOptions().ignoreExternalPause);
+}
+
+export function saveIgnoreExternalPause(enabled: boolean) {
+  writeOptions({ ignoreExternalPause: enabled });
+}
+
+export function readModulation(): ModulationMode {
+  const value = readOptions().modulation;
+  return value && value in MODULATION_DEPTHS ? value : 'off';
+}
+
+export function saveModulation(mode: ModulationMode) {
+  writeOptions({ modulation: mode });
 }

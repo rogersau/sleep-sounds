@@ -5,12 +5,14 @@ import { DEFAULT_LEVELS } from '../dist/sound-library.js';
 import type { TimerSettings } from '../dist/session-settings.js';
 import { masterMix, type Levels } from './mix';
 import {
-  appendPlaybackLog, readIgnoreExternalPause, readTimerSettings,
-  saveIgnoreExternalPause, saveTimerSettings,
+  appendPlaybackLog, MODULATION_DEPTHS, readIgnoreExternalPause, readModulation, readTimerSettings,
+  saveIgnoreExternalPause, saveModulation, saveTimerSettings, type ModulationMode,
 } from './preferences.web';
 import { loadActiveLayers } from './tracks.web';
 
 type Mix = { levels: Levels; boost: number };
+
+const WEB_MOD_PERIODS = [29, 37, 43, 53, 31, 47, 59, 41, 61, 35, 67, 51];
 
 class WebLoopMixer {
   readonly timer: AudioSleepTimer;
@@ -18,6 +20,8 @@ class WebLoopMixer {
   private readonly output: GainNode;
   private readonly startedAt: number;
   private readonly gains = new Map<number, GainNode>();
+  private readonly modulators = new Map<number, { modGain: GainNode; lfoGain: GainNode }>();
+  private modulationDepth = 0;
 
   constructor(context: AudioContext) {
     this.context = context;
@@ -25,6 +29,22 @@ class WebLoopMixer {
     this.output.connect(context.destination);
     this.timer = new AudioSleepTimer(context, this.output);
     this.startedAt = context.currentTime + 0.05;
+  }
+
+  setModulation(depth: number) {
+    const clamped = Math.max(0, Math.min(0.85, depth));
+    this.modulationDepth = clamped;
+    const now = this.context.currentTime;
+    const base = 1 - clamped / 2;
+    const amp = clamped / 2;
+    for (const { modGain, lfoGain } of this.modulators.values()) {
+      modGain.gain.cancelScheduledValues(now);
+      modGain.gain.setValueAtTime(modGain.gain.value, now);
+      modGain.gain.linearRampToValueAtTime(base, now + 0.8);
+      lfoGain.gain.cancelScheduledValues(now);
+      lfoGain.gain.setValueAtTime(lfoGain.gain.value, now);
+      lfoGain.gain.linearRampToValueAtTime(amp, now + 0.8);
+    }
   }
 
   setMix(volumes: Levels, buffers: readonly (AudioBuffer | undefined)[]) {
@@ -36,14 +56,27 @@ class WebLoopMixer {
       if (!node && buffer) {
         node = this.context.createGain();
         node.gain.setValueAtTime(0, when);
+        const modGain = this.context.createGain();
+        modGain.gain.setValueAtTime(1 - this.modulationDepth / 2, when);
+        const lfoGain = this.context.createGain();
+        lfoGain.gain.setValueAtTime(this.modulationDepth / 2, when);
+        const lfo = this.context.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.value = 1 / WEB_MOD_PERIODS[index % WEB_MOD_PERIODS.length];
+        lfo.connect(lfoGain);
+        lfoGain.connect(modGain.gain);
+        lfo.start(when);
+
         const source = this.context.createBufferSource();
         source.buffer = buffer;
         source.loop = true;
         source.connect(node);
-        node.connect(this.output);
+        node.connect(modGain);
+        modGain.connect(this.output);
         const offset = Math.max(0, (when - this.startedAt) % buffer.duration);
         source.start(when, offset);
         this.gains.set(index, node);
+        this.modulators.set(index, { modGain, lfoGain });
       }
       if (node) {
         const current = node.gain.value;
@@ -64,6 +97,7 @@ type Session = {
   command: number;
   wantsPlayback: boolean;
   ignoreExternalPause: boolean;
+  modulation: ModulationMode;
   mounted: boolean;
 };
 
@@ -75,6 +109,7 @@ function createAudioContext(): AudioContext {
 export function useSoundscape() {
   const [timerSettings, setTimerSettings] = useState(readTimerSettings);
   const [ignoreExternalPause, setIgnoreExternalPauseState] = useState(readIgnoreExternalPause);
+  const [modulation, setModulationState] = useState<ModulationMode>(readModulation);
   const session = useRef<Session>({
     mix: { levels: DEFAULT_LEVELS, boost: 100 },
     timerSettings,
@@ -82,6 +117,7 @@ export function useSoundscape() {
     command: 0,
     wantsPlayback: false,
     ignoreExternalPause,
+    modulation,
     mounted: false,
   }).current;
   const [playing, setPlaying] = useState(false);
@@ -140,7 +176,10 @@ export function useSoundscape() {
       await context.resume();
       if (!current()) return;
 
-      session.mixer ??= new WebLoopMixer(context);
+      if (!session.mixer) {
+        session.mixer = new WebLoopMixer(context);
+        session.mixer.setModulation(MODULATION_DEPTHS[session.modulation]);
+      }
       session.mixer.setMix(volumes, buffers);
       const timer = session.mixer.timer;
       const { minutes, fadeSeconds } = session.timerSettings;
@@ -263,9 +302,18 @@ export function useSoundscape() {
     appendPlaybackLog('setting', `ignore_headphone_pause=${enabled}`);
   }
 
+  function setModulation(mode: ModulationMode) {
+    session.modulation = mode;
+    setModulationState(mode);
+    saveModulation(mode);
+    session.mixer?.setModulation(MODULATION_DEPTHS[mode]);
+    appendPlaybackLog('setting', `modulation=${mode}`);
+  }
+
   return {
     playing, preparing, error, toggle, updateMix,
     timerSettings, timerRemaining, timerFinished, updateTimer,
     ignoreExternalPause, setIgnoreExternalPause,
+    modulation, setModulation,
   };
 }
