@@ -1,0 +1,4 @@
+- Keep Android audio alive in the background with a partial wake lock, balanced Oboe stream, foreground-service lifecycle fixes, and battery-settings shortcut
+- Fix synchronous playback log and preference persistence with live diagnostics updates
+- Remove unwanted fades in Rain, Stream, Fireplace, and Thunder loops and make modulation LFOs strictly off when disabled
+- Fix volume-ramp jumps, playback start/pause races, slider gesture cleanup, and pink.ogg headroom

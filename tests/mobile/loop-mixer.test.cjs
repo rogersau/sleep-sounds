@@ -41,12 +41,21 @@ function audioGraph() {
         events,
         gain: {
           value: 1,
+          cancelScheduledValues(when) {
+            events.push({ op: 'cancel', when });
+            return this;
+          },
+          setValueAtTime(volume, when) {
+            events.push({ op: 'set', volume, when });
+            return this;
+          },
           cancelAndHoldAtTime(when) {
-            events.push({ when });
+            events.push({ op: 'hold', when });
             return this;
           },
           linearRampToValueAtTime(volume, when) {
-            events.push({ volume, when });
+            events.push({ op: 'ramp', volume, when });
+            return this;
           },
         },
         connect() {},
@@ -61,7 +70,7 @@ function audioGraph() {
 const rain = { length: 128 * 24_000, duration: 128 };
 const ocean = { length: 64 * 24_000, duration: 64 };
 
-test('rain loops natively and volume changes keep the same source running', () => {
+test('rain loops natively and volume changes anchor at current time without jumping', () => {
   const { context, sources, gains } = audioGraph();
   const mixer = new LoopMixer(context);
   mixer.setMix([0.47, 0], [rain]);
@@ -73,7 +82,11 @@ test('rain loops natively and volume changes keep the same source running', () =
   context.currentTime = 260;
   mixer.setMix([0.6, 0], [rain]);
   assert.equal(sources.length, 1);
-  assert.deepEqual(gains.at(-1).events.slice(-2), [{ when: 260 }, { volume: 0.6, when: 260.06 }]);
+  assert.deepEqual(gains.at(-1).events.slice(-3), [
+    { op: 'cancel', when: 260 },
+    { op: 'set', volume: 0.47, when: 260 },
+    { op: 'ramp', volume: 0.6, when: 260.06 },
+  ]);
 });
 
 test('a shorter source joins on its own phase after rain has wrapped', () => {
@@ -91,7 +104,11 @@ test('a shorter source joins on its own phase after rain has wrapped', () => {
   assert.equal(sources[1].loop, true);
   assert.equal(sources[1].loopEnd, ocean.duration);
   assert.equal(gains.at(-1).gain.value, 0);
-  assert.deepEqual(gains.at(-1).events, [{ when: oceanStart }, { volume: 0.3, when: oceanStart + 0.06 }]);
+  assert.deepEqual(gains.at(-1).events, [
+    { op: 'cancel', when: oceanStart },
+    { op: 'set', volume: 0, when: oceanStart },
+    { op: 'ramp', volume: 0.3, when: oceanStart + 0.06 },
+  ]);
 
   context.currentTime++;
   mixer.setMix([0.6, 0, 0], [rain]);
@@ -99,7 +116,7 @@ test('a shorter source joins on its own phase after rain has wrapped', () => {
   assert.equal(gains.at(-1).events.at(-1).volume, 0);
 });
 
-test('volume modulation uses slow out-of-phase LFOs bounded within headroom', () => {
+test('modulation creates no oscillators when off and lazily attaches out-of-phase LFOs when enabled', () => {
   const oscillators = [];
   const base = audioGraph();
   base.context.createOscillator = () => {
@@ -113,17 +130,20 @@ test('volume modulation uses slow out-of-phase LFOs bounded within headroom', ()
     return osc;
   };
   const mixer = new LoopMixer(base.context);
-  mixer.setModulation(0.48);
   mixer.setMix([0.5, 0, 0.4], [rain, undefined, ocean]);
+  assert.equal(oscillators.length, 0);
 
+  base.context.currentTime = 5;
+  mixer.setModulation(0.48);
   assert.equal(oscillators.length, 2);
-  assert.equal(oscillators[0].type, 'sine');
   assert.notEqual(oscillators[0].frequency.value, oscillators[1].frequency.value);
   assert.ok(oscillators[0].frequency.value < 0.05);
 
   base.context.currentTime = 10;
   mixer.setModulation(0);
-  // modGain and lfoGain both ramp back to steady 1.0 and 0.0
-  const modTargets = base.gains.flatMap(g => g.events).filter(e => e.when === 10.8).map(e => e.volume);
-  assert.deepEqual(modTargets, [1, 0, 1, 0]);
+  const modAnchors = base.gains.flatMap(g => g.events).filter(e => e.op === 'set' && e.when === 10);
+  assert.equal(modAnchors.length, 4);
+  const modTargets = base.gains.flatMap(g => g.events).filter(e => e.op === 'ramp' && e.when === 10.8).map(e => e.volume);
+  // Both modGains (created during setMix) ramp to 1, and both lazily attached lfoGains ramp to 0.
+  assert.deepEqual(modTargets, [1, 1, 0, 0]);
 });

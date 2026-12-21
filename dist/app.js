@@ -344,8 +344,10 @@ function applyTimerChange(partial) {
   showTimerSettings();
   if (isGapless()) {
     const remaining = gapless?.timer?.remaining;
-    const seconds = !durationChanged && remaining > 0 ? remaining : timerSettings.minutes * 60;
-    setGaplessTimer(true, isPlaying() ? seconds : 0);
+    const seconds = timerSettings.minutes
+      ? (!durationChanged && remaining > 0 ? remaining : isPlaying() ? timerSettings.minutes * 60 : 0)
+      : 0;
+    setGaplessTimer(true, seconds);
   } else {
     if (durationChanged) screenOffSeconds = null;
     restartScreenOffMix();

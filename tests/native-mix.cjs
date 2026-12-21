@@ -15,7 +15,7 @@ for (const file of ['sound-library.js', 'player-config.js', 'native-mix.js']) {
 }
 (async () => {
   const solo = await vm.runInContext('loadMixLayers([0.7,0])', ctx);
-  assert.deepEqual(calls, ['rain.wav?v=6']);
+  assert.deepEqual(calls, ['rain.wav?v=19']);
   assert.equal(solo[1], null);
   ctx.solo = solo;
   const rainOnly = vm.runInContext('makeNativeMix(solo,[0.7,0])', ctx);
@@ -24,9 +24,9 @@ for (const file of ['sound-library.js', 'player-config.js', 'native-mix.js']) {
     assert.equal(rainSamples[i], Math.round(solo[0][i] * .7) || 0);
   }
   const layers = await vm.runInContext('loadMixLayers([0.7,0.4])', ctx);
-  assert.deepEqual(calls, ['rain.wav?v=6', 'pink.wav?v=6']);
+  assert.deepEqual(calls, ['rain.wav?v=19', 'pink.wav?v=6']);
   await vm.runInContext('loadMixLayers([0.9,0])', ctx);
-  assert.deepEqual(calls, ['rain.wav?v=6', 'pink.wav?v=6']);
+  assert.deepEqual(calls, ['rain.wav?v=19', 'pink.wav?v=6']);
   assert.equal(layers[0].length, 128 * 24000 * 2);
   ctx.layers = layers;
   const blob = vm.runInContext('makeNativeMix(layers,[0.7,0.4])', ctx);
@@ -49,7 +49,7 @@ for (const file of ['sound-library.js', 'player-config.js', 'native-mix.js']) {
   }
 
   const oceanOnly = await vm.runInContext('loadMixLayers([0,0,0.7])', ctx);
-  assert.deepEqual(calls, ['rain.wav?v=6', 'pink.wav?v=6', 'ocean.wav?v=8']);
+  assert.deepEqual(calls, ['rain.wav?v=19', 'pink.wav?v=6', 'ocean.wav?v=8']);
   assert.equal(oceanOnly[0], null);
   const ocean = oceanOnly[2];
   assert.equal(ocean.length, 64 * 24000 * 2);

@@ -66,8 +66,16 @@ class AudioSleepTimer {
     const signal = this.signal;
     this.signal = null;
     signal.onended = null;
-    signal.stop(this.context.currentTime);
-    signal.disconnect();
+    try {
+      signal.stop(this.context.currentTime);
+    } catch {
+      // Ignore InvalidStateError if the signal already ended or context is closed.
+    }
+    try {
+      signal.disconnect();
+    } catch {
+      // Ignore if already disconnected.
+    }
   }
 }
 

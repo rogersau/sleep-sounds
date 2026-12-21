@@ -1,6 +1,6 @@
 import Slider from '@react-native-community/slider';
-import { useState } from 'react';
-import { Image, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Image, Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,8 +11,8 @@ import { MiniPlayer } from './mobile/MiniPlayer';
 import { SoundTile } from './mobile/SoundTile';
 import { uiIcons } from './mobile/icons';
 import {
-  clearPlaybackLog, MODULATION_MODES, readLevels, readPlaybackLog, readShowPlaybackLog,
-  saveLevels, saveShowPlaybackLog, type ModulationMode, type PlaybackLogEntry,
+  clearPlaybackLog, MODULATION_MODES, readBoost, readLevels, readPlaybackLog, readShowPlaybackLog,
+  saveBoost, saveLevels, saveShowPlaybackLog, subscribePlaybackLog, type ModulationMode, type PlaybackLogEntry,
 } from './mobile/preferences';
 import { useSoundscape } from './mobile/useSoundscape';
 import { masterMix, type Levels } from './mobile/mix';
@@ -97,17 +97,24 @@ function formatLogTime(timestamp: number) {
 function PlayerScreen() {
   const insets = useSafeAreaInsets();
   const [levels, setLevels] = useState(readLevels);
-  const [boost, setBoost] = useState(100);
+  const [boost, setBoost] = useState(readBoost);
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'timer' | 'saved' | 'settings' | null>(null);
   const [showPlaybackLog, setShowPlaybackLog] = useState(readShowPlaybackLog);
-  const [playbackLog, setPlaybackLog] = useState<PlaybackLogEntry[]>([]);
+  const [playbackLog, setPlaybackLog] = useState<PlaybackLogEntry[]>(() => (readShowPlaybackLog() ? readPlaybackLog() : []));
   const [linkError, setLinkError] = useState(false);
   const [draggingSound, setDraggingSound] = useState(false);
   const audio = useSoundscape();
 
+  useEffect(() => {
+    if (!showPlaybackLog) return;
+    setPlaybackLog(readPlaybackLog());
+    return subscribePlaybackLog(setPlaybackLog);
+  }, [showPlaybackLog]);
+
   function openSettings() {
     if (showPlaybackLog) setPlaybackLog(readPlaybackLog());
+    void audio.refreshDiagnostics();
     setSheet('settings');
   }
 
@@ -121,11 +128,13 @@ function PlayerScreen() {
     setLevels(next);
     setBoost(nextBoost);
     saveLevels(next);
+    saveBoost(nextBoost);
     audio.updateMix(next, nextBoost);
   }
 
   function applyBoost(next: number) {
     setBoost(next);
+    saveBoost(next);
     audio.updateMix(levels, next);
   }
 
@@ -136,8 +145,14 @@ function PlayerScreen() {
   }
 
   function clearAll() {
-    applyLevels(SOUNDS.map(() => 0));
-    if (audio.playing) void audio.toggle(SOUNDS.map(() => 0), boost);
+    const zeros = SOUNDS.map(() => 0);
+    setLevels(zeros);
+    saveLevels(zeros);
+    if (audio.playing) {
+      audio.toggle(zeros, boost);
+    } else {
+      audio.updateMix(zeros, boost);
+    }
   }
 
   const summary = summarizeActive(levels);
@@ -317,6 +332,32 @@ function PlayerScreen() {
       </BottomSheet>
 
       <BottomSheet visible={sheet === 'settings'} title="Settings" onClose={() => setSheet(null)}>
+        {Platform.OS === 'android' && audio.androidDiagnostics && (
+          <View style={styles.settingCard}>
+            <View style={styles.levelLabel}>
+              <Text style={styles.levelTitle}>Background playback</Text>
+              <Text style={audio.androidDiagnostics.batteryUnrestricted ? styles.statusGood : styles.statusWarn}>
+                {audio.androidDiagnostics.batteryUnrestricted ? 'Unrestricted' : 'Optimized'}
+              </Text>
+            </View>
+            <Text style={styles.small}>
+              {audio.androidDiagnostics.batteryUnrestricted
+                ? 'Android battery optimization is disabled for Sleep Sounds so background playback can run uninterrupted.'
+                : 'Android may pause or freeze background audio while Battery usage is set to Optimized or Restricted. Open App info → Battery → Unrestricted.'}
+            </Text>
+            {!audio.androidDiagnostics.batteryUnrestricted && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open Android battery settings"
+                onPress={() => { void audio.openBatterySettings(); }}
+                style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.actionBtnText}>Open battery settings</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
         <View style={styles.settingCard}>
           <View style={styles.switchRow}>
             <View style={styles.switchCopy}>
@@ -423,6 +464,11 @@ function PlayerScreen() {
           </View>
           {showPlaybackLog && (
             <>
+              {Platform.OS === 'android' && audio.androidDiagnostics && (
+                <Text style={styles.logDetail}>
+                  FGS: {audio.androidDiagnostics.fgsRunning ? 'running' : 'stopped'} · WakeLock: {audio.androidDiagnostics.wakeLockHeld ? 'held' : 'off'} · Battery: {audio.androidDiagnostics.batteryUnrestricted ? 'unrestricted' : 'optimized'} · Notifications: {audio.androidDiagnostics.notificationsEnabled ? 'on' : 'off'}
+                </Text>
+              )}
               <View style={styles.logHeader}>
                 <Text style={styles.sectionLabel}>PLAYBACK LOG</Text>
                 {playbackLog.length > 0 && (
@@ -443,7 +489,7 @@ function PlayerScreen() {
                 <Text style={styles.small}>No events recorded yet.</Text>
               ) : (
                 <View style={styles.logList}>
-                  {playbackLog.slice(0, 20).map((entry, idx) => (
+                  {playbackLog.slice(0, 30).map((entry, idx) => (
                     <Text key={`${entry.time}-${idx}`} style={styles.logLine}>
                       <Text style={styles.logTime}>{formatLogTime(entry.time)} </Text>
                       <Text style={styles.logEvent}>{entry.event}</Text>
@@ -747,6 +793,33 @@ const styles = StyleSheet.create({
   },
   logDetail: {
     color: colors.muted,
+  },
+  statusGood: {
+    color: '#8fd9a8',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  statusWarn: {
+    color: '#f4c57b',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  actionBtn: {
+    alignSelf: 'flex-start',
+    minHeight: 38,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.timerActiveBorder,
+    backgroundColor: colors.timerActiveBg,
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  actionBtnText: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '600',
   },
   pressed: {
     opacity: 0.78,

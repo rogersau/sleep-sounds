@@ -26,7 +26,20 @@ export const MODULATION_DEPTHS: Record<ModulationMode, number> = {
   deep: 0.7,
 };
 
-const MAX_LOG_ENTRIES = 40;
+const MAX_LOG_ENTRIES = 60;
+
+let cachedLog: PlaybackLogEntry[] | null = null;
+const logListeners = new Set<(entries: PlaybackLogEntry[]) => void>();
+
+function notifyLogListeners(entries: PlaybackLogEntry[]) {
+  for (const listener of logListeners) {
+    try {
+      listener(entries);
+    } catch {
+      // Listener errors must never disrupt logging or playback.
+    }
+  }
+}
 
 export function readLevels(): Levels {
   try {
@@ -38,7 +51,7 @@ export function readLevels(): Levels {
 
 export function saveLevels(levels: Levels) {
   try {
-    preferences.write(JSON.stringify(savedMix(levels)));
+    preferences.writeSync(JSON.stringify(savedMix(levels)));
   } catch {
     // Playback can still use the current in-memory mix.
   }
@@ -54,7 +67,7 @@ export function readTimerSettings(): TimerSettings {
 
 export function saveTimerSettings(timer: TimerSettings) {
   try {
-    timerFile.write(JSON.stringify(timer));
+    timerFile.writeSync(JSON.stringify(timer));
   } catch {
     // The current timer remains available for this session.
   }
@@ -69,38 +82,58 @@ export function readPersonalMixes(): PersonalMix[] {
 }
 
 export function savePersonalMixes(mixes: readonly PersonalMix[]) {
-  mixesFile.write(JSON.stringify(serializePersonalMixes(mixes)));
+  mixesFile.writeSync(JSON.stringify(serializePersonalMixes(mixes)));
 }
 
 export function readPlaybackLog(): PlaybackLogEntry[] {
+  if (cachedLog !== null) return cachedLog;
   try {
     const parsed = JSON.parse(logFile.textSync());
-    return Array.isArray(parsed) ? parsed : [];
+    cachedLog = Array.isArray(parsed) ? parsed : [];
   } catch {
-    return [];
+    cachedLog = [];
   }
+  return cachedLog;
 }
 
 export function appendPlaybackLog(event: string, detail?: string): PlaybackLogEntry[] {
   const entry: PlaybackLogEntry = detail ? { time: Date.now(), event, detail } : { time: Date.now(), event };
   const next = [entry, ...readPlaybackLog()].slice(0, MAX_LOG_ENTRIES);
+  cachedLog = next;
   try {
-    logFile.write(JSON.stringify(next));
+    logFile.writeSync(JSON.stringify(next));
   } catch {
-    // Logging must never break playback.
+    // Keep the in-memory log intact even if storage fails.
   }
+  notifyLogListeners(next);
   return next;
 }
 
 export function clearPlaybackLog() {
+  cachedLog = [];
   try {
-    logFile.write('[]');
+    logFile.writeSync('[]');
   } catch {
     // Ignore storage errors when clearing log.
   }
+  notifyLogListeners(cachedLog);
 }
 
-function readOptions(): { ignoreExternalPause?: boolean; modulation?: ModulationMode; showPlaybackLog?: boolean } {
+export function subscribePlaybackLog(listener: (entries: PlaybackLogEntry[]) => void): () => void {
+  logListeners.add(listener);
+  return () => {
+    logListeners.delete(listener);
+  };
+}
+
+type SavedOptions = {
+  ignoreExternalPause?: boolean;
+  modulation?: ModulationMode;
+  showPlaybackLog?: boolean;
+  boost?: number;
+};
+
+function readOptions(): SavedOptions {
   try {
     const parsed = JSON.parse(optionsFile.textSync());
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -109,9 +142,9 @@ function readOptions(): { ignoreExternalPause?: boolean; modulation?: Modulation
   }
 }
 
-function writeOptions(patch: { ignoreExternalPause?: boolean; modulation?: ModulationMode; showPlaybackLog?: boolean }) {
+function writeOptions(patch: SavedOptions) {
   try {
-    optionsFile.write(JSON.stringify({ ...readOptions(), ...patch }));
+    optionsFile.writeSync(JSON.stringify({ ...readOptions(), ...patch }));
   } catch {
     // Keep the setting in memory for this session.
   }
@@ -140,4 +173,16 @@ export function readShowPlaybackLog(): boolean {
 
 export function saveShowPlaybackLog(enabled: boolean) {
   writeOptions({ showPlaybackLog: enabled });
+}
+
+export function readBoost(): number {
+  const value = readOptions().boost;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 100 && value <= 150
+    ? Math.round(value)
+    : 100;
+}
+
+export function saveBoost(boost: number) {
+  const clamped = Math.round(Math.max(100, Math.min(150, Number(boost) || 100)));
+  writeOptions({ boost: clamped });
 }

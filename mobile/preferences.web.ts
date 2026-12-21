@@ -26,7 +26,18 @@ export const MODULATION_DEPTHS: Record<ModulationMode, number> = {
   deep: 0.7,
 };
 
-const MAX_LOG_ENTRIES = 40;
+const MAX_LOG_ENTRIES = 60;
+const logListeners = new Set<(entries: PlaybackLogEntry[]) => void>();
+
+function notifyLogListeners(entries: PlaybackLogEntry[]) {
+  for (const listener of logListeners) {
+    try {
+      listener(entries);
+    } catch {
+      // Listener errors must never disrupt logging or playback.
+    }
+  }
+}
 
 function getStorage(): Storage | null {
   try {
@@ -103,6 +114,7 @@ export function appendPlaybackLog(event: string, detail?: string): PlaybackLogEn
   } catch {
     // Logging must never break playback.
   }
+  notifyLogListeners(next);
   return next;
 }
 
@@ -112,9 +124,24 @@ export function clearPlaybackLog() {
   } catch {
     // Ignore storage errors when clearing log.
   }
+  notifyLogListeners([]);
 }
 
-function readOptions(): { ignoreExternalPause?: boolean; modulation?: ModulationMode; showPlaybackLog?: boolean } {
+export function subscribePlaybackLog(listener: (entries: PlaybackLogEntry[]) => void): () => void {
+  logListeners.add(listener);
+  return () => {
+    logListeners.delete(listener);
+  };
+}
+
+type SavedOptions = {
+  ignoreExternalPause?: boolean;
+  modulation?: ModulationMode;
+  showPlaybackLog?: boolean;
+  boost?: number;
+};
+
+function readOptions(): SavedOptions {
   try {
     const raw = getStorage()?.getItem(OPTIONS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
@@ -124,7 +151,7 @@ function readOptions(): { ignoreExternalPause?: boolean; modulation?: Modulation
   }
 }
 
-function writeOptions(patch: { ignoreExternalPause?: boolean; modulation?: ModulationMode; showPlaybackLog?: boolean }) {
+function writeOptions(patch: SavedOptions) {
   try {
     getStorage()?.setItem(OPTIONS_KEY, JSON.stringify({ ...readOptions(), ...patch }));
   } catch {
@@ -155,4 +182,16 @@ export function readShowPlaybackLog(): boolean {
 
 export function saveShowPlaybackLog(enabled: boolean) {
   writeOptions({ showPlaybackLog: enabled });
+}
+
+export function readBoost(): number {
+  const value = readOptions().boost;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 100 && value <= 150
+    ? Math.round(value)
+    : 100;
+}
+
+export function saveBoost(boost: number) {
+  const clamped = Math.round(Math.max(100, Math.min(150, Number(boost) || 100)));
+  writeOptions({ boost: clamped });
 }

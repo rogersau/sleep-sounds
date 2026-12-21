@@ -41,7 +41,7 @@ export function BottomSheet({ visible, title, onClose, children }: BottomSheetPr
             </Pressable>
           </View>
           <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
-            {children}
+            {visible ? children : null}
           </ScrollView>
         </View>
       </KeyboardAvoidingView>

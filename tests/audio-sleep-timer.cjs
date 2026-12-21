@@ -53,3 +53,11 @@ test('cancelling during a fade restores volume without an abrupt jump', () => {
   assert.equal(timer.remaining, null);
   assert.equal(timer.levelAt(25.1), 1);
 });
+
+test('cancelSignal tolerates already-ended signals that throw on stop', () => {
+  const { signals, timer } = clockFixture();
+  timer.schedule(30, 10);
+  signals[0].stop = () => { throw new Error('InvalidStateError'); };
+  signals[0].disconnect = () => { throw new Error('InvalidStateError'); };
+  assert.doesNotThrow(() => timer.cancelSignal());
+});

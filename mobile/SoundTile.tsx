@@ -43,6 +43,23 @@ export function SoundTile({ id, title, description, value, defaultValue, disable
     if (value > 0) lastLevel.current = value;
   }, [value]);
 
+  useEffect(() => {
+    if (disabled && gesture.current) {
+      const wasDragging = gesture.current.mode === 'dragging';
+      gesture.current = null;
+      setPressed(false);
+      setPreview(null);
+      if (wasDragging) onDragChange(false);
+    }
+  }, [disabled, onDragChange]);
+
+  useEffect(() => () => {
+    if (gesture.current?.mode === 'dragging') {
+      gesture.current = null;
+      onDragChange(false);
+    }
+  }, [onDragChange]);
+
   function commitLevel(next: number) {
     if (next > 0) lastLevel.current = next;
     if (next !== value) onChange(next, true);
@@ -52,14 +69,21 @@ export function SoundTile({ id, title, description, value, defaultValue, disable
     commitLevel(active ? 0 : lastLevel.current);
   }
 
-  function beginGesture({ nativeEvent }: GestureResponderEvent) {
+  function beginGesture(event: GestureResponderEvent) {
     if (disabled) return false;
     setPressed(true);
-    const { pageX, pageY, locationX } = nativeEvent;
+    const { pageX, pageY, locationX } = event.nativeEvent;
+    let tileLeft = Number.isFinite(locationX) ? pageX - locationX : NaN;
+    if (!Number.isFinite(tileLeft) && Platform.OS === 'web') {
+      const target = event.currentTarget as unknown as { getBoundingClientRect?: () => { left: number } } | null;
+      if (typeof target?.getBoundingClientRect === 'function') {
+        tileLeft = target.getBoundingClientRect().left;
+      }
+    }
     gesture.current = {
       startX: pageX,
       startY: pageY,
-      tileLeft: pageX - locationX,
+      tileLeft,
       tileWidth: tileWidth.current,
       mode: 'pending',
       level: value,
@@ -70,12 +94,16 @@ export function SoundTile({ id, title, description, value, defaultValue, disable
   function moveGesture({ nativeEvent }: GestureResponderEvent) {
     const current = gesture.current;
     if (!current || disabled || current.mode === 'scrolling') return;
+    if (nativeEvent.touches && nativeEvent.touches.length > 1) {
+      finishGesture();
+      return;
+    }
 
     if (current.mode === 'pending') {
       const dx = Math.abs(nativeEvent.pageX - current.startX);
       const dy = Math.abs(nativeEvent.pageY - current.startY);
       if (Math.max(dx, dy) < dragThreshold) return;
-      if (dx <= dy || current.tileWidth <= 0) {
+      if (dx <= dy || current.tileWidth <= 0 || !Number.isFinite(current.tileLeft)) {
         current.mode = 'scrolling';
         return;
       }
@@ -138,9 +166,6 @@ export function SoundTile({ id, title, description, value, defaultValue, disable
       onResponderRelease={finishGesture}
       onResponderTerminationRequest={() => gesture.current?.mode !== 'dragging'}
       onResponderTerminate={() => finishGesture()}
-      onResponderStart={({ nativeEvent }) => {
-        if (nativeEvent.touches.length > 1) finishGesture();
-      }}
     >
       <View style={styles.fillTrack} pointerEvents="none">
         {level > 0 && (

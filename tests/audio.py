@@ -1,17 +1,20 @@
-"""Check the shipped PCM formats, levels, loop boundaries and noise spectra."""
+"""Check the shipped PCM and OGG formats, levels, loop boundaries and noise spectra."""
 from pathlib import Path
+import os
+import subprocess
 import wave
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 RATE = 24_000
+FFMPEG = os.environ.get("SLEEP_SOUNDS_FFMPEG", "ffmpeg")
 STEMS = {
-    "rain": (128, 0.04, 4),
+    "rain": (128, 0.04, 2.0),
     "pink": (128, 0.04, 4),
     "ocean": (64, 0.01, 25),
-    "fireplace": (64, 0.04, 10),
-    "stream": (64, 0.04, 8),
+    "fireplace": (64, 0.04, 6.0),
+    "stream": (64, 0.04, 4.0),
     "brown": (32, 0.04, 4),
     "white": (32, 0.04, 4),
     "airplane": (64, 0.06, 4),
@@ -44,4 +47,16 @@ for name, (seconds, minimum_rms, maximum_variation) in STEMS.items():
             assert low > 20 * high, (name, low / high)
         else:
             assert 0.8 < low / high < 1.3, (name, low / high)
-    print(f"{name}: {seconds}s stereo, peak {peak:.3f}, 1s level range {variation:.2f} dB, seam within natural sample deltas")
+
+    ogg_path = ROOT / "mobile" / "audio" / f"{name}.ogg"
+    assert ogg_path.exists(), f"Missing mobile OGG stem: {ogg_path}"
+    raw_ogg = subprocess.check_output([
+        FFMPEG, "-v", "error", "-i", str(ogg_path), "-ar", str(RATE), "-ac", "2", "-f", "f32le", "-",
+    ])
+    ox = np.frombuffer(raw_ogg, "<f4").reshape(-1, 2)
+    assert len(ox) == RATE * seconds, (name, "OGG frame count mismatch", len(ox), RATE * seconds)
+    ogg_peak = float(np.max(np.abs(ox)))
+    assert ogg_peak < 0.85, (name, "OGG peak exceeds mixer headroom bound", ogg_peak)
+    ogg_rms = np.sqrt(np.mean(ox.reshape(-1, RATE, 2) ** 2, axis=(1, 2)))
+    assert np.min(ogg_rms) > minimum_rms, (name, "OGG quiet or silent block")
+    print(f"{name}: {seconds}s stereo, peak {peak:.3f} (ogg {ogg_peak:.3f}), 1s level range {variation:.2f} dB, seam within natural sample deltas")

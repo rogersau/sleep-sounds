@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AudioSleepTimer } from '../dist/audio-sleep-timer.js';
-import { DEFAULT_LEVELS } from '../dist/sound-library.js';
 import type { TimerSettings } from '../dist/session-settings.js';
 import { masterMix, type Levels } from './mix';
 import {
-  appendPlaybackLog, MODULATION_DEPTHS, readIgnoreExternalPause, readModulation, readTimerSettings,
+  appendPlaybackLog, MODULATION_DEPTHS, readBoost, readIgnoreExternalPause, readLevels, readModulation, readTimerSettings,
   saveIgnoreExternalPause, saveModulation, saveTimerSettings, type ModulationMode,
 } from './preferences.web';
 import { loadActiveLayers } from './tracks.web';
@@ -13,14 +12,55 @@ import { loadActiveLayers } from './tracks.web';
 type Mix = { levels: Levels; boost: number };
 
 const WEB_MOD_PERIODS = [29, 37, 43, 53, 31, 47, 59, 41, 61, 35, 67, 51];
+const FADE_SECONDS = 0.06;
+const MODULATION_RAMP_SECONDS = 0.8;
+
+type RampState = {
+  startTime: number;
+  endTime: number;
+  startValue: number;
+  endValue: number;
+};
+
+type WebTrackGain = {
+  node: GainNode;
+  ramp: RampState;
+};
+
+type WebTrackModulator = {
+  index: number;
+  modGain: GainNode;
+  modRamp: RampState;
+  lfoGain?: GainNode;
+  lfoRamp?: RampState;
+};
+
+function valueAt(ramp: RampState, time: number): number {
+  if (time <= ramp.startTime) return ramp.startValue;
+  if (time >= ramp.endTime || ramp.endTime <= ramp.startTime) return ramp.endValue;
+  const fraction = (time - ramp.startTime) / (ramp.endTime - ramp.startTime);
+  return ramp.startValue + (ramp.endValue - ramp.startValue) * fraction;
+}
+
+function scheduleRamp(param: AudioParam, fromValue: number, targetValue: number, when: number, duration: number): RampState {
+  const endTime = when + Math.max(0, duration);
+  param.cancelScheduledValues(when);
+  param.setValueAtTime(fromValue, when);
+  if (endTime > when) {
+    param.linearRampToValueAtTime(targetValue, endTime);
+  } else {
+    param.setValueAtTime(targetValue, when);
+  }
+  return { startTime: when, endTime, startValue: fromValue, endValue: targetValue };
+}
 
 class WebLoopMixer {
   readonly timer: AudioSleepTimer;
   private readonly context: AudioContext;
   private readonly output: GainNode;
   private readonly startedAt: number;
-  private readonly gains = new Map<number, GainNode>();
-  private readonly modulators = new Map<number, { modGain: GainNode; lfoGain: GainNode }>();
+  private readonly gains = new Map<number, WebTrackGain>();
+  private readonly modulators = new Map<number, WebTrackModulator>();
   private modulationDepth = 0;
 
   constructor(context: AudioContext) {
@@ -31,41 +71,58 @@ class WebLoopMixer {
     this.startedAt = context.currentTime + 0.05;
   }
 
+  private attachOscillator(track: WebTrackModulator, startTime: number, initialAmp: number) {
+    const lfoGain = this.context.createGain();
+    lfoGain.gain.value = initialAmp;
+    lfoGain.gain.setValueAtTime(initialAmp, startTime);
+    const lfo = this.context.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 1 / WEB_MOD_PERIODS[track.index % WEB_MOD_PERIODS.length];
+    lfo.connect(lfoGain);
+    lfoGain.connect(track.modGain.gain);
+    lfo.start(startTime);
+    track.lfoGain = lfoGain;
+    track.lfoRamp = { startTime, endTime: startTime, startValue: initialAmp, endValue: initialAmp };
+  }
+
   setModulation(depth: number) {
     const clamped = Math.max(0, Math.min(0.85, depth));
+    if (clamped === this.modulationDepth) return;
     this.modulationDepth = clamped;
     const now = this.context.currentTime;
     const base = 1 - clamped / 2;
     const amp = clamped / 2;
-    for (const { modGain, lfoGain } of this.modulators.values()) {
-      modGain.gain.cancelScheduledValues(now);
-      modGain.gain.setValueAtTime(modGain.gain.value, now);
-      modGain.gain.linearRampToValueAtTime(base, now + 0.8);
-      lfoGain.gain.cancelScheduledValues(now);
-      lfoGain.gain.setValueAtTime(lfoGain.gain.value, now);
-      lfoGain.gain.linearRampToValueAtTime(amp, now + 0.8);
+    for (const track of this.modulators.values()) {
+      const fromMod = valueAt(track.modRamp, now);
+      track.modRamp = scheduleRamp(track.modGain.gain, fromMod, base, now, MODULATION_RAMP_SECONDS);
+      if (amp > 0 && !track.lfoGain) {
+        this.attachOscillator(track, now, 0);
+      }
+      if (track.lfoGain && track.lfoRamp) {
+        const fromLfo = valueAt(track.lfoRamp, now);
+        track.lfoRamp = scheduleRamp(track.lfoGain.gain, fromLfo, amp, now, MODULATION_RAMP_SECONDS);
+      }
     }
   }
 
   setMix(volumes: Levels, buffers: readonly (AudioBuffer | undefined)[]) {
     const now = this.context.currentTime;
-    const when = Math.max(this.startedAt, now + 0.04);
+    const hasNew = buffers.some((buffer, index) => buffer && !this.gains.has(index));
+    const when = hasNew ? Math.max(this.startedAt, now + 0.04) : Math.max(this.startedAt, now);
     volumes.forEach((volume, index) => {
       const buffer = buffers[index];
-      let node = this.gains.get(index);
-      if (!node && buffer) {
-        node = this.context.createGain();
+      let track = this.gains.get(index);
+      const created = !track && Boolean(buffer);
+      if (!track && buffer) {
+        const node = this.context.createGain();
+        node.gain.value = 0;
         node.gain.setValueAtTime(0, when);
+
+        const base = 1 - this.modulationDepth / 2;
+        const amp = this.modulationDepth / 2;
         const modGain = this.context.createGain();
-        modGain.gain.setValueAtTime(1 - this.modulationDepth / 2, when);
-        const lfoGain = this.context.createGain();
-        lfoGain.gain.setValueAtTime(this.modulationDepth / 2, when);
-        const lfo = this.context.createOscillator();
-        lfo.type = 'sine';
-        lfo.frequency.value = 1 / WEB_MOD_PERIODS[index % WEB_MOD_PERIODS.length];
-        lfo.connect(lfoGain);
-        lfoGain.connect(modGain.gain);
-        lfo.start(when);
+        modGain.gain.value = base;
+        modGain.gain.setValueAtTime(base, when);
 
         const source = this.context.createBufferSource();
         source.buffer = buffer;
@@ -73,17 +130,31 @@ class WebLoopMixer {
         source.connect(node);
         node.connect(modGain);
         modGain.connect(this.output);
+
+        const modulator: WebTrackModulator = {
+          index,
+          modGain,
+          modRamp: { startTime: when, endTime: when, startValue: base, endValue: base },
+        };
+        if (amp > 0) {
+          this.attachOscillator(modulator, when, amp);
+        }
+
         const offset = Math.max(0, (when - this.startedAt) % buffer.duration);
         source.start(when, offset);
-        this.gains.set(index, node);
-        this.modulators.set(index, { modGain, lfoGain });
+        track = {
+          node,
+          ramp: { startTime: when, endTime: when, startValue: 0, endValue: 0 },
+        };
+        this.gains.set(index, track);
+        this.modulators.set(index, modulator);
       }
-      if (node) {
-        const current = node.gain.value;
-        node.gain.cancelScheduledValues(now);
-        node.gain.setValueAtTime(current, now);
-        node.gain.linearRampToValueAtTime(volume, now + 0.06);
+      if (!track) return;
+      const fromValue = created ? 0 : valueAt(track.ramp, when);
+      if (!created && fromValue === volume && track.ramp.endValue === volume && track.ramp.endTime <= when) {
+        return;
       }
+      track.ramp = scheduleRamp(track.node.gain, fromValue, volume, when, FADE_SECONDS);
     });
   }
 }
@@ -111,7 +182,7 @@ export function useSoundscape() {
   const [ignoreExternalPause, setIgnoreExternalPauseState] = useState(readIgnoreExternalPause);
   const [modulation, setModulationState] = useState<ModulationMode>(readModulation);
   const session = useRef<Session>({
-    mix: { levels: DEFAULT_LEVELS, boost: 100 },
+    mix: { levels: readLevels(), boost: readBoost() },
     timerSettings,
     pending: Promise.resolve(),
     command: 0,
@@ -128,6 +199,7 @@ export function useSoundscape() {
 
   const finishTimer = useCallback((pause: () => void) => {
     if (!session.mounted || !session.wantsPlayback) return;
+    appendPlaybackLog('timer_finished');
     setTimerRemaining(0);
     setTimerFinished(true);
     pause();
@@ -171,6 +243,7 @@ export function useSoundscape() {
       if (!current()) return;
 
       context.onstatechange = () => {
+        appendPlaybackLog('context_state', context.state);
         if (session.mounted) setPlaying(context.state === 'running');
       };
       await context.resume();
@@ -184,12 +257,13 @@ export function useSoundscape() {
       const timer = session.mixer.timer;
       const { minutes, fadeSeconds } = session.timerSettings;
       if (minutes && (timer.remaining ?? 0) <= 0) {
-        timer.schedule(minutes * 60, fadeSeconds, () => finishTimer(() => request(false)));
+        timer.schedule(minutes * 60, fadeSeconds, () => finishTimer(() => request(false, 'timer')));
       }
       setTimerRemaining(timer.remaining);
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
       if (current()) setPlaying(true);
-    }).catch(async () => {
+    }).catch(async err => {
+      appendPlaybackLog('error', err instanceof Error ? err.message : String(err));
       const ctx = session.context;
       session.mixer?.timer.cancelSignal();
       session.context = undefined;
@@ -208,6 +282,7 @@ export function useSoundscape() {
 
   useEffect(() => {
     session.mounted = true;
+    appendPlaybackLog('app_started');
     if ('mediaSession' in navigator) {
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -248,7 +323,7 @@ export function useSoundscape() {
       const remaining = session.mixer?.timer.remaining;
       if (remaining == null) return;
       setTimerRemaining(Math.ceil(remaining));
-      if (remaining <= 0) finishTimer(() => requestPlayback(false));
+      if (remaining <= 0) finishTimer(() => requestPlayback(false, 'timer'));
     }, 500);
     return () => clearInterval(tick);
   }, [playing, timerSettings.minutes, finishTimer, requestPlayback, session]);
@@ -264,16 +339,17 @@ export function useSoundscape() {
     const timer = session.mixer?.timer;
     if (!timer) return;
     const remaining = timer.remaining ?? 0;
-    const seconds = settings.minutes && session.wantsPlayback && session.context?.state === 'running'
-      ? (sameDuration && remaining > 0 ? remaining : settings.minutes * 60)
+    const activePlayback = session.wantsPlayback && session.context?.state === 'running';
+    const seconds = settings.minutes
+      ? (sameDuration && remaining > 0 ? remaining : activePlayback ? settings.minutes * 60 : 0)
       : 0;
-    timer.schedule(seconds, settings.fadeSeconds, () => finishTimer(() => requestPlayback(false)));
+    timer.schedule(seconds, settings.fadeSeconds, () => finishTimer(() => requestPlayback(false, 'timer')));
     setTimerRemaining(timer.remaining);
   }
 
   function toggle(levels: Levels, boost: number) {
     session.mix = { levels, boost };
-    requestPlayback(!session.wantsPlayback);
+    requestPlayback(!session.wantsPlayback, 'user');
   }
 
   function updateMix(levels: Levels, boost: number) {
@@ -289,7 +365,7 @@ export function useSoundscape() {
         mixer.setMix(volumes, buffers);
       }
     }).catch(() => {
-      if (session.mounted && session.mix === mix) {
+      if (session.mounted && session.mix === mix && session.wantsPlayback) {
         setError('The mix could not change. Adjust a volume to try again.');
       }
     });
@@ -315,5 +391,8 @@ export function useSoundscape() {
     timerSettings, timerRemaining, timerFinished, updateTimer,
     ignoreExternalPause, setIgnoreExternalPause,
     modulation, setModulation,
+    androidDiagnostics: null,
+    refreshDiagnostics: async () => null,
+    openBatterySettings: async () => false,
   };
 }

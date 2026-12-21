@@ -20,7 +20,7 @@
 - **Tactile full-tile mixer.** Built with an OLED-friendly Midnight Obsidian UI, custom icons for every sound, and subtle per-sound accent fills. Start from the horizontal presets strip or filter by **Nature**, **Ambience**, or **Noise**, then tap any tile to toggle it and drag horizontally across the tile to set its volume.
 - **Floating bottom dock & sleep timer.** Play/pause, see your active soundscape at a glance, and open the sleep timer sheet (15–120 minutes with an optional fade-out) from one persistent dock. Pausing playback pauses the countdown.
 - **Save your favourites.** Open the **Saved mixes** sheet from the header to name, star, recall, rename, and delete mixes on your device. Saved mixes include your volume boost.
-- **Listen offline.** The app runs locally without an account or backend. The mobile app bundles all ten sounds, and the web app can cache the full library for offline use.
+- **Listen offline.** The app runs locally without an account or backend. The mobile app bundles all twelve sounds, and the web app can cache the full library for offline use.
 
 ## Run locally
 
@@ -38,7 +38,7 @@ npm run android  # Run on Android emulator or connected device
 
 For Android, have the Android SDK and an emulator or connected phone ready. On a Mac with Xcode, use `npm run ios`. To export a static web build for GitHub Pages, run `npm run build:web`.
 
-The native app bundles all ten sounds for offline listening, remembers your mix, and resets the boost at launch. To test offline and lock-screen listening, use an installed release build with the JavaScript bundle embedded.
+The native app bundles all twelve sounds for offline listening, remembers your mix and settings on device, and uses a foreground service plus partial wake lock on Android for overnight screen-off playback. To test offline and lock-screen listening, use an installed release build with the JavaScript bundle embedded.
 
 ## Development checks
 
