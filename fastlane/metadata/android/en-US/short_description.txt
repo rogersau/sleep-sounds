@@ -1,1 +1,1 @@
-Offline ambient sound mixer for sleep and focus with sleep timer and modulation.
+Offline sleep mixer with notched-noise tinnitus masker, tone filter & sunrise.

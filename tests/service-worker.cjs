@@ -4,6 +4,7 @@ const root = 'https://example.test/app/';
 let online = true;
 const getURL = key => new URL(typeof key === 'string' ? key : key.url, root).href;
 const previousAudio = new Map([
+  ['forest-rain-v19', new Map()],
   ['forest-rain-v18', new Map([[getURL('jungle.wav?v=18'), 'night-jungle']])],
   ['forest-rain-v17', new Map()],
   ['forest-rain-v16', new Map()],
@@ -37,10 +38,10 @@ const ctx = vm.createContext({
         const files = previousAudio.get(key);
         return {match: async path => files.has(getURL(path)) ? new Response(files.get(getURL(path))) : undefined};
       }
-      assert.equal(key, 'forest-rain-v19');
+      assert.equal(key, 'forest-rain-v20');
       return cache;
     },
-    keys: async () => ['forest-rain-v5', ...[...previousAudio.keys()].reverse(), 'forest-rain-v19', 'other-app'],
+    keys: async () => ['forest-rain-v5', ...[...previousAudio.keys()].reverse(), 'forest-rain-v20', 'other-app'],
     delete: async key => {
       previousAudio.delete(key);
       removed.push(key);
@@ -81,7 +82,7 @@ function request(path, mode, headers = {}) {
   assert.ok(!loads.includes(getURL('train.wav?v=14')), 'install fetches the shell only');
   assert.ok(!loads.includes(getURL('thunder.wav?v=19')), 'install fetches the shell only');
   await event('activate');
-  assert.deepEqual(removed, ['forest-rain-v5', 'forest-rain-v6', 'forest-rain-v7', 'forest-rain-v8', 'forest-rain-v9', 'forest-rain-v10', 'forest-rain-v11', 'forest-rain-v12', 'forest-rain-v13', 'forest-rain-v14', 'forest-rain-v15', 'forest-rain-v16', 'forest-rain-v17', 'forest-rain-v18']);
+  assert.deepEqual(removed, ['forest-rain-v5', 'forest-rain-v6', 'forest-rain-v7', 'forest-rain-v8', 'forest-rain-v9', 'forest-rain-v10', 'forest-rain-v11', 'forest-rain-v12', 'forest-rain-v13', 'forest-rain-v14', 'forest-rain-v15', 'forest-rain-v16', 'forest-rain-v17', 'forest-rain-v18', 'forest-rain-v19']);
   assert.equal(await (await request('./', 'navigate')).text(), 'fresh:' + root);
   online = false;
   assert.equal(await (await request('./', 'navigate')).text(), root);

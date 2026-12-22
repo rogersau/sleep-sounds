@@ -1,18 +1,21 @@
 import Slider from '@react-native-community/slider';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SOUNDS, SOUND_GROUPS, PRESETS, levelsFor } from './dist/sound-library.js';
-import { formatRemaining } from './dist/session-settings.js';
+import { favoritesFirst, formatRemaining, isTimerActive } from './dist/session-settings.js';
+import { DEFAULT_TONES, type TinnitusSettings, type Tones } from './mobile/audioDsp.js';
 import { BottomSheet, SavedMixes, SleepTimer } from './mobile/SessionControls';
 import { MiniPlayer } from './mobile/MiniPlayer';
 import { SoundTile } from './mobile/SoundTile';
+import { TinnitusAndToneSheet, type ShapingTab } from './mobile/TinnitusControls';
 import { uiIcons } from './mobile/icons';
 import {
-  clearPlaybackLog, MODULATION_MODES, readBoost, readLevels, readPlaybackLog, readShowPlaybackLog,
-  saveBoost, saveLevels, saveShowPlaybackLog, subscribePlaybackLog, type ModulationMode, type PlaybackLogEntry,
+  clearPlaybackLog, MODULATION_MODES, readBoost, readLevels, readPersonalMixes, readPlaybackLog,
+  readShowPlaybackLog, saveBoost, saveLevels, saveShowPlaybackLog, subscribePlaybackLog,
+  type ModulationMode, type PlaybackLogEntry,
 } from './mobile/preferences';
 import { useSoundscape } from './mobile/useSoundscape';
 import { masterMix, type Levels } from './mobile/mix';
@@ -64,8 +67,14 @@ function VolumeControl({ title, description, value, min = 0, max = 100, step = 1
   );
 }
 
-function summarizeActive(levels: Levels) {
-  const active = SOUNDS.map((sound, index) => ({ title: sound.title, level: levels[index] })).filter(item => item.level > 0);
+function summarizeActive(levels: Levels, tinnitus: TinnitusSettings) {
+  const active: { title: string; level: number }[] = SOUNDS.map((sound, index) => ({
+    title: sound.title as string,
+    level: levels[index],
+  })).filter(item => item.level > 0);
+  if (tinnitus.enabled && tinnitus.level > 0) {
+    active.push({ title: `Notch ${(tinnitus.notchHz / 1000).toFixed(1)}k`, level: tinnitus.level });
+  }
   if (!active.length) return { subtitle: 'Night air, softly mixed.', dock: 'No sounds active', count: 0 };
   if (active.length === 1) {
     const label = `${active[0].title} · ${active[0].level}%`;
@@ -99,12 +108,32 @@ function PlayerScreen() {
   const [levels, setLevels] = useState(readLevels);
   const [boost, setBoost] = useState(readBoost);
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<'timer' | 'saved' | 'settings' | null>(null);
+  const [sheet, setSheet] = useState<'timer' | 'saved' | 'settings' | 'shaping' | null>(null);
+  const [shapingTab, setShapingTab] = useState<ShapingTab>('tinnitus');
+  const [focusSoundIndex, setFocusSoundIndex] = useState<number | null>(null);
   const [showPlaybackLog, setShowPlaybackLog] = useState(readShowPlaybackLog);
   const [playbackLog, setPlaybackLog] = useState<PlaybackLogEntry[]>(() => (readShowPlaybackLog() ? readPlaybackLog() : []));
   const [linkError, setLinkError] = useState(false);
   const [draggingSound, setDraggingSound] = useState(false);
-  const audio = useSoundscape();
+
+  const getFavoriteMix = useCallback(() => {
+    const saved = favoritesFirst(readPersonalMixes());
+    const top = saved[0];
+    if (top) {
+      return { name: top.name, levels: top.levels, boost: top.boost, tones: top.tones };
+    }
+    const currentLevels = levels.some(l => l > 0) ? levels : presets[0].levels;
+    return { name: 'Current mix', levels: currentLevels, boost };
+  }, [boost, levels]);
+
+  const onApplyExternalMix = useCallback((update: { levels: Levels; boost: number; tones?: Tones }) => {
+    setLevels(update.levels);
+    setBoost(update.boost);
+    saveLevels(update.levels);
+    saveBoost(update.boost);
+  }, []);
+
+  const audio = useSoundscape({ getFavoriteMix, onApplyExternalMix });
 
   useEffect(() => {
     if (!showPlaybackLog) return;
@@ -118,17 +147,33 @@ function PlayerScreen() {
     setSheet('settings');
   }
 
+  function openShaping(tab: ShapingTab, soundIndex: number | null = null) {
+    setShapingTab(tab);
+    setFocusSoundIndex(soundIndex);
+    setSheet('shaping');
+  }
+
+  function closeSheet() {
+    if (sheet === 'shaping' && audio.testToneActive) {
+      audio.setTestToneActive(false);
+    }
+    setSheet(null);
+  }
+
   function togglePlaybackLog(enabled: boolean) {
     setShowPlaybackLog(enabled);
     saveShowPlaybackLog(enabled);
     if (enabled) setPlaybackLog(readPlaybackLog());
   }
 
-  function applyLevels(next: Levels, nextBoost = boost) {
+  function applyLevels(next: Levels, nextBoost = boost, nextTones?: Tones) {
     setLevels(next);
     setBoost(nextBoost);
     saveLevels(next);
     saveBoost(nextBoost);
+    if (nextTones) {
+      audio.setTones(nextTones);
+    }
     audio.updateMix(next, nextBoost);
   }
 
@@ -148,6 +193,9 @@ function PlayerScreen() {
     const zeros = SOUNDS.map(() => 0);
     setLevels(zeros);
     saveLevels(zeros);
+    if (audio.tinnitus.enabled) {
+      audio.setTinnitus({ ...audio.tinnitus, enabled: false });
+    }
     if (audio.playing) {
       audio.toggle(zeros, boost);
     } else {
@@ -155,21 +203,36 @@ function PlayerScreen() {
     }
   }
 
-  const summary = summarizeActive(levels);
+  const summary = summarizeActive(levels, audio.tinnitus);
+  const softenedCount = audio.tones.filter(value => value > 0).length;
+  const shapingActive = audio.tinnitus.enabled || softenedCount > 0;
   const boostDescription = masterMix(levels, boost).limited
     ? 'Headroom protection is active. The sound balance is unchanged.'
     : 'Increase gradually, especially with headphones.';
-  const playbackStatus = audio.error
-    ?? (audio.timerFinished ? 'Sleep timer finished'
-      : audio.preparing ? 'Preparing audio…'
-        : audio.playing ? 'Playing · Screen-off safe' : 'Tap play to listen');
 
-  const timerActive = audio.timerSettings.minutes > 0;
-  const timerBadge = audio.timerSettings.minutes
-    ? audio.timerRemaining != null && audio.timerRemaining > 0
+  const playbackStatus = audio.error
+    ?? (audio.sunriseFading && audio.sunriseProgress != null
+      ? `Sunrise fade-in · ${Math.round(audio.sunriseProgress * 100)}%`
+      : audio.timerFinished ? 'Sleep timer finished'
+        : audio.preparing ? 'Preparing audio…'
+          : audio.playing
+            ? (audio.tinnitus.enabled ? `Playing · Notched ${(audio.tinnitus.notchHz / 1000).toFixed(1)} kHz` : 'Playing · Screen-off safe')
+            : audio.sunriseSettings.enabled
+              ? `Sunrise ready · ${audio.sunriseSettings.wakeAt}`
+              : 'Tap play to listen');
+
+  const timerActive = isTimerActive(audio.timerSettings) || audio.sunriseSettings.enabled;
+  const timerBadge = audio.timerSettings.stopAt
+    ? (audio.timerRemaining != null && audio.timerRemaining > 0
       ? formatRemaining(audio.timerRemaining)
-      : `${audio.timerSettings.minutes}m`
-    : 'Off';
+      : `→ ${audio.timerSettings.stopAt}`)
+    : audio.timerSettings.minutes
+      ? (audio.timerRemaining != null && audio.timerRemaining > 0
+        ? formatRemaining(audio.timerRemaining)
+        : `${audio.timerSettings.minutes}m`)
+      : audio.sunriseSettings.enabled
+        ? `☀ ${audio.sunriseSettings.wakeAt}`
+        : 'Off';
 
   const orderedSounds = SOUND_GROUPS.flatMap(group =>
     SOUNDS.map((sound, index) => ({ sound, index })).filter(({ sound }) => sound.group === group),
@@ -178,12 +241,16 @@ function PlayerScreen() {
     ? orderedSounds.filter(({ sound }) => sound.group === activeGroup)
     : orderedSounds;
 
+  const ambientGradient: [string, string] = audio.sunriseFading
+    ? ['rgba(249, 184, 120, 0.30)', 'rgba(7, 10, 15, 0)']
+    : [audio.playing ? 'rgba(66, 112, 174, 0.26)' : 'rgba(56, 94, 146, 0.16)', 'rgba(7, 10, 15, 0)'];
+
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" />
       <LinearGradient
         pointerEvents="none"
-        colors={[audio.playing ? 'rgba(66, 112, 174, 0.26)' : 'rgba(56, 94, 146, 0.16)', 'rgba(7, 10, 15, 0)']}
+        colors={ambientGradient}
         style={styles.ambientTop}
       />
 
@@ -202,6 +269,21 @@ function PlayerScreen() {
               </View>
             </View>
             <View style={styles.headerActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tinnitus masker and tone shaping"
+                onPress={() => openShaping('tinnitus', null)}
+                style={({ pressed }) => [
+                  styles.shapingBtn,
+                  shapingActive && styles.shapingBtnActive,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={[styles.shapingBtnText, shapingActive && styles.shapingBtnTextActive]}>
+                  {audio.tinnitus.enabled ? `Notch ${(audio.tinnitus.notchHz / 1000).toFixed(1)}k` : 'Tinnitus'}
+                </Text>
+                {shapingActive && <View style={styles.activeDot} />}
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Saved mixes"
@@ -281,14 +363,16 @@ function PlayerScreen() {
                 description={sound.description}
                 value={levels[index]}
                 defaultValue={defaultSoundLevels[index]}
+                softness={audio.tones[index] ?? 0}
                 disabled={audio.preparing}
                 onChange={(value, commit) => changeSound(index, value, commit)}
+                onOpenTone={() => openShaping('tone', index)}
                 onDragChange={setDraggingSound}
               />
             ))}
           </View>
 
-          <Text style={styles.hint}>Tap to toggle · Drag across any tile for volume</Text>
+          <Text style={styles.hint}>Tap to toggle · Drag for volume · Tap Tone on active tiles to soften highs</Text>
         </View>
       </ScrollView>
 
@@ -308,7 +392,7 @@ function PlayerScreen() {
         </View>
       </View>
 
-      <BottomSheet visible={sheet === 'timer'} title="Sleep timer" onClose={() => setSheet(null)}>
+      <BottomSheet visible={sheet === 'timer'} title="Sleep timer & sunrise" onClose={closeSheet}>
         <SleepTimer
           settings={audio.timerSettings}
           remaining={audio.timerRemaining}
@@ -316,22 +400,45 @@ function PlayerScreen() {
           finished={audio.timerFinished}
           disabled={audio.preparing}
           onChange={audio.updateTimer}
+          sunrise={audio.sunriseSettings}
+          sunriseFading={audio.sunriseFading}
+          sunriseProgress={audio.sunriseProgress}
+          onChangeSunrise={audio.updateSunrise}
+          onPreviewSunrise={() => audio.previewSunrise(levels, boost)}
+          onCancelSunriseFade={audio.cancelSunriseFade}
         />
       </BottomSheet>
 
-      <BottomSheet visible={sheet === 'saved'} title="Saved mixes" onClose={() => setSheet(null)}>
+      <BottomSheet visible={sheet === 'shaping'} title="Tinnitus & tone shaping" onClose={closeSheet}>
+        <TinnitusAndToneSheet
+          initialTab={shapingTab}
+          focusSoundIndex={focusSoundIndex}
+          levels={levels}
+          tones={audio.tones}
+          tinnitus={audio.tinnitus}
+          testToneActive={audio.testToneActive}
+          disabled={audio.preparing}
+          onChangeTones={audio.setTones}
+          onChangeTinnitus={audio.setTinnitus}
+          onToggleTestTone={audio.setTestToneActive}
+        />
+      </BottomSheet>
+
+      <BottomSheet visible={sheet === 'saved'} title="Saved mixes" onClose={closeSheet}>
         <SavedMixes
           levels={levels}
           boost={boost}
+          tones={audio.tones}
           disabled={audio.preparing}
           onRecall={mix => {
-            applyLevels(mix.levels, mix.boost);
+            applyLevels(mix.levels, mix.boost, mix.tones ?? DEFAULT_TONES);
             setSheet(null);
           }}
+          onMixesChanged={audio.notifyFavoriteMixChanged}
         />
       </BottomSheet>
 
-      <BottomSheet visible={sheet === 'settings'} title="Settings" onClose={() => setSheet(null)}>
+      <BottomSheet visible={sheet === 'settings'} title="Settings" onClose={closeSheet}>
         {Platform.OS === 'android' && audio.androidDiagnostics && (
           <View style={styles.settingCard}>
             <View style={styles.levelLabel}>
@@ -355,6 +462,15 @@ function PlayerScreen() {
                 <Text style={styles.actionBtnText}>Open battery settings</Text>
               </Pressable>
             )}
+          </View>
+        )}
+
+        {Platform.OS === 'android' && (
+          <View style={styles.settingCard}>
+            <Text style={styles.levelTitle}>Quick Settings tile &amp; widget</Text>
+            <Text style={styles.small}>
+              Pull down Android Quick Settings → Edit to add the Sleep Sounds tile, or place the Sleep Sounds Favourite widget on your home screen for one-tap playback of your starred mix.
+            </Text>
           </View>
         )}
 
@@ -536,12 +652,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
   },
   brandWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 11,
     flex: 1,
   },
   appIcon: {
@@ -565,7 +681,38 @@ const styles = StyleSheet.create({
   },
   headerActions: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+  },
+  shapingBtn: {
+    height: 42,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  shapingBtnActive: {
+    backgroundColor: colors.timerActiveBg,
+    borderColor: colors.timerActiveBorder,
+  },
+  shapingBtnText: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  shapingBtnTextActive: {
+    color: colors.timerActiveText,
+  },
+  activeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#8cc4ff',
   },
   iconBtn: {
     width: 42,
@@ -800,28 +947,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   statusWarn: {
-    color: '#f4c57b',
+    color: '#f5c27b',
     fontSize: 12,
     fontWeight: '600',
   },
   actionBtn: {
-    alignSelf: 'flex-start',
+    marginTop: 4,
     minHeight: 38,
     paddingHorizontal: 14,
-    paddingVertical: 7,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.timerActiveBorder,
     backgroundColor: colors.timerActiveBg,
+    alignSelf: 'flex-start',
     justifyContent: 'center',
-    marginTop: 2,
   },
   actionBtnText: {
-    color: colors.text,
+    color: colors.timerActiveText,
     fontSize: 13,
     fontWeight: '600',
   },
-  pressed: {
-    opacity: 0.78,
-  },
+  pressed: { opacity: 0.78 },
 });

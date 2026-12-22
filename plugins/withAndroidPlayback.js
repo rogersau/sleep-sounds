@@ -42,6 +42,10 @@ class PlaybackKeepAliveModule(
   private val wakeLockGuard = Any()
   private var wakeLock: PowerManager.WakeLock? = null
 
+  init {
+    QuickControlsBridge.attachReactContext(reactContext)
+  }
+
   override fun getName(): String = NAME
 
   @ReactMethod
@@ -147,7 +151,62 @@ class PlaybackKeepAliveModule(
     }
   }
 
+  @ReactMethod
+  fun syncQuickMixState(mixName: String, playing: Boolean, promise: Promise) {
+    try {
+      QuickControlsBridge.updateState(reactApplicationContext, mixName, playing)
+      promise.resolve(true)
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun consumePendingQuickAction(promise: Promise) {
+    try {
+      val action = QuickControlsBridge.consumePendingAction()
+      if (action == null) {
+        promise.resolve(null)
+      } else {
+        val map = Arguments.createMap().apply {
+          putString("type", action.first)
+          if (action.second != null) {
+            putInt("fadeMinutes", action.second!!)
+          }
+        }
+        promise.resolve(map)
+      }
+    } catch (_: Exception) {
+      promise.resolve(null)
+    }
+  }
+
+  @ReactMethod
+  fun scheduleSunriseAlarm(triggerAtMs: Double, wakeAt: String, fadeMinutes: Int, promise: Promise) {
+    try {
+      val scheduled = QuickControlsBridge.scheduleSunriseAlarm(
+        reactApplicationContext,
+        triggerAtMs.toLong(),
+        wakeAt,
+        fadeMinutes,
+      )
+      promise.resolve(scheduled)
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun cancelSunriseAlarm(promise: Promise) {
+    try {
+      promise.resolve(QuickControlsBridge.cancelSunriseAlarm(reactApplicationContext))
+    } catch (_: Exception) {
+      promise.resolve(false)
+    }
+  }
+
   override fun invalidate() {
+    QuickControlsBridge.detachReactContext(reactApplicationContext)
     synchronized(wakeLockGuard) {
       releaseWakeLockLocked()
     }

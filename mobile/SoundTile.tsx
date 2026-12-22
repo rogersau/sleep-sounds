@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Image, Platform, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 
+import { formatShortCutoff } from './audioDsp.js';
 import { soundIcons } from './icons';
 import { colors, defaultSoundAccent, soundAccents } from './theme';
 
@@ -11,8 +12,10 @@ type Props = {
   description: string;
   value: number;
   defaultValue: number;
+  softness?: number;
   disabled: boolean;
   onChange: (value: number, commit: boolean) => void;
+  onOpenTone?: () => void;
   onDragChange: (dragging: boolean) => void;
 };
 
@@ -27,7 +30,18 @@ type Gesture = {
 
 const dragThreshold = 8;
 
-export function SoundTile({ id, title, description, value, defaultValue, disabled, onChange, onDragChange }: Props) {
+export function SoundTile({
+  id,
+  title,
+  description,
+  value,
+  defaultValue,
+  softness = 0,
+  disabled,
+  onChange,
+  onOpenTone,
+  onDragChange,
+}: Props) {
   const lastLevel = useRef(value || defaultValue);
   const gesture = useRef<Gesture | null>(null);
   const tileWidth = useRef(0);
@@ -38,6 +52,7 @@ export function SoundTile({ id, title, description, value, defaultValue, disable
   const label = active ? `${level}%` : 'Off';
   const palette = soundAccents[id] ?? defaultSoundAccent;
   const icon = soundIcons[id];
+  const softened = softness > 0;
 
   useEffect(() => {
     if (value > 0) lastLevel.current = value;
@@ -134,70 +149,97 @@ export function SoundTile({ id, title, description, value, defaultValue, disable
   }
 
   return (
-    <View
-      style={[
-        styles.tile,
-        active && { backgroundColor: colors.surfaceActive, borderColor: palette.border },
-        pressed && styles.pressed,
-        disabled && styles.disabled,
-      ]}
-      pointerEvents="box-only"
-      accessible
-      accessibilityRole="adjustable"
-      accessibilityLabel={title}
-      accessibilityHint={description}
-      accessibilityState={{ disabled }}
-      accessibilityValue={{ min: 0, max: 100, now: level, text: label }}
-      accessibilityActions={[
-        { name: 'activate', label: active ? 'Turn off' : 'Turn on' },
-        { name: 'increment', label: 'Increase volume' },
-        { name: 'decrement', label: 'Decrease volume' },
-      ]}
-      onLayout={({ nativeEvent: { layout } }) => { tileWidth.current = layout.width; }}
-      onAccessibilityAction={({ nativeEvent: { actionName } }) => {
-        if (disabled) return;
-        if (actionName === 'activate') toggle();
-        if (actionName === 'increment') commitLevel(Math.min(100, level + 5));
-        if (actionName === 'decrement') commitLevel(Math.max(0, level - 5));
-      }}
-      onStartShouldSetResponder={() => !disabled}
-      onResponderGrant={beginGesture}
-      onResponderMove={moveGesture}
-      onResponderRelease={finishGesture}
-      onResponderTerminationRequest={() => gesture.current?.mode !== 'dragging'}
-      onResponderTerminate={() => finishGesture()}
-    >
-      <View style={styles.fillTrack} pointerEvents="none">
-        {level > 0 && (
-          <View style={[styles.fillWrap, { width: `${level}%` }]}>
-            <LinearGradient
-              colors={['rgba(255, 255, 255, 0.02)', palette.fill]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.fillGradient}
+    <View style={styles.tileWrap}>
+      <View
+        style={[
+          styles.tile,
+          active && { backgroundColor: colors.surfaceActive, borderColor: palette.border },
+          pressed && styles.pressed,
+          disabled && styles.disabled,
+        ]}
+        pointerEvents="box-only"
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={title}
+        accessibilityHint={description}
+        accessibilityState={{ disabled }}
+        accessibilityValue={{ min: 0, max: 100, now: level, text: label }}
+        accessibilityActions={[
+          { name: 'activate', label: active ? 'Turn off' : 'Turn on' },
+          { name: 'increment', label: 'Increase volume' },
+          { name: 'decrement', label: 'Decrease volume' },
+        ]}
+        onLayout={({ nativeEvent: { layout } }) => { tileWidth.current = layout.width; }}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+          if (disabled) return;
+          if (actionName === 'activate') toggle();
+          if (actionName === 'increment') commitLevel(Math.min(100, level + 5));
+          if (actionName === 'decrement') commitLevel(Math.max(0, level - 5));
+        }}
+        onStartShouldSetResponder={() => !disabled}
+        onResponderGrant={beginGesture}
+        onResponderMove={moveGesture}
+        onResponderRelease={finishGesture}
+        onResponderTerminationRequest={() => gesture.current?.mode !== 'dragging'}
+        onResponderTerminate={() => finishGesture()}
+      >
+        <View style={styles.fillTrack} pointerEvents="none">
+          {level > 0 && (
+            <View style={[styles.fillWrap, { width: `${level}%` }]}>
+              <LinearGradient
+                colors={['rgba(255, 255, 255, 0.02)', palette.fill]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.fillGradient}
+              />
+              {level < 100 && <View style={[styles.fillEdge, { backgroundColor: palette.accent }]} />}
+            </View>
+          )}
+        </View>
+        <View style={styles.topRow}>
+          {icon && (
+            <Image
+              source={icon}
+              style={[styles.icon, { tintColor: active ? palette.accent : colors.dim }]}
+              accessible={false}
             />
-            {level < 100 && <View style={[styles.fillEdge, { backgroundColor: palette.accent }]} />}
-          </View>
-        )}
+          )}
+          <Text style={[styles.value, active && { color: palette.accent }]}>{label}</Text>
+        </View>
+        <Text style={[styles.title, active && styles.titleActive, active && onOpenTone && styles.titleWithTone]} numberOfLines={1}>
+          {title}
+        </Text>
       </View>
-      <View style={styles.topRow}>
-        {icon && (
-          <Image
-            source={icon}
-            style={[styles.icon, { tintColor: active ? palette.accent : colors.dim }]}
-            accessible={false}
-          />
-        )}
-        <Text style={[styles.value, active && { color: palette.accent }]}>{label}</Text>
-      </View>
-      <Text style={[styles.title, active && styles.titleActive]} numberOfLines={1}>{title}</Text>
+
+      {active && onOpenTone && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Adjust tone filter for ${title}`}
+          disabled={disabled}
+          onPress={onOpenTone}
+          hitSlop={6}
+          style={({ pressed: tonePressed }) => [
+            styles.tonePill,
+            softened && { borderColor: palette.border, backgroundColor: 'rgba(10, 15, 23, 0.82)' },
+            tonePressed && styles.tonePressed,
+          ]}
+        >
+          <Text style={[styles.toneText, softened && { color: palette.accent }]}>
+            {formatShortCutoff(softness)}
+          </Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tile: {
+  tileWrap: {
     width: '48.3%',
+    position: 'relative',
+  },
+  tile: {
+    width: '100%',
     minHeight: 104,
     paddingHorizontal: 14,
     paddingVertical: 14,
@@ -250,5 +292,30 @@ const styles = StyleSheet.create({
   },
   titleActive: {
     color: colors.text,
+  },
+  titleWithTone: {
+    paddingRight: 48,
+  },
+  tonePill: {
+    position: 'absolute',
+    right: 10,
+    bottom: 11,
+    minHeight: 24,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.hairlineStrong,
+    backgroundColor: 'rgba(10, 15, 23, 0.64)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tonePressed: {
+    opacity: 0.72,
+  },
+  toneText: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 });

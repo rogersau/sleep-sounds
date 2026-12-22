@@ -33,7 +33,7 @@ for (const id of ['cabin', 'cafe', 'train', 'rain-cafe', 'storm', 'jungle', 'rai
 }
 assert.deepEqual(Array.from(library.levelsFor(library.PRESETS.find(preset => preset.id === 'rain-cafe').mix)), [60, 0, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0]);
 const plan = vm.runInContext('({CACHE, SHELL, FILES})', ctx);
-assert.equal(plan.CACHE, 'forest-rain-v19');
+assert.equal(plan.CACHE, 'forest-rain-v20');
 const references = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
 for (const ref of references) assert.ok(plan.SHELL.includes(ref), 'Uncached script: ' + ref);
 assert.ok(plan.FILES.includes('rain.wav?v=19'));
@@ -43,6 +43,6 @@ for (const id of ['fireplace', 'stream', 'thunder']) assert.ok(plan.FILES.includ
 assert.ok(plan.FILES.includes('jungle.wav?v=18'));
 assert.equal(new Set(plan.FILES).size, plan.FILES.length);
 const sw = fs.readFileSync('dist/sw.js', 'utf8');
-assert.match(sw, /importScripts\('sound-library\.js\?v=17', 'player-config\.js\?v=19'\)/);
+assert.match(sw, /importScripts\('sound-library\.js\?v=17', 'player-config\.js\?v=20'\)/);
 for (const file of plan.FILES) assert.ok(fs.existsSync('dist/' + file.split('?')[0]), file);
 console.log('PASS: clean defaults, safe legacy migration, explicit new opt-in persistence and shared versioned offline cache plan.');

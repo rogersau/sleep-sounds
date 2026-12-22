@@ -10,6 +10,16 @@ const {
   renderKeepAlivePackage,
 } = require('../../plugins/withAndroidPlayback.js');
 
+const {
+  patchAndroidManifest,
+  patchMainActivity,
+  patchQuickProguardRules,
+  renderQuickControlsBridge,
+  renderSunriseAlarmReceiver,
+  renderTileService,
+  renderWidgetProvider,
+} = require('../../plugins/withAndroidQuickControls.js');
+
 test('withAndroidPlayback patches MainApplication.kt and proguard-rules.pro idempotently', () => {
   const sampleMainApp = `
 class MainApplication : Application(), ReactApplication {
@@ -38,11 +48,73 @@ class MainApplication : Application(), ReactApplication {
   assert.match(moduleKt, /PowerManager\.PARTIAL_WAKE_LOCK/);
   assert.match(moduleKt, /ForegroundServiceManager\.isServiceRunning\(\)/);
   assert.match(moduleKt, /isIgnoringBatteryOptimizations/);
+  assert.match(moduleKt, /fun syncQuickMixState\(/);
+  assert.match(moduleKt, /fun scheduleSunriseAlarm\(/);
   const packageKt = renderKeepAlivePackage('com.rogersau.sleepsounds');
   assert.match(packageKt, /class PlaybackKeepAlivePackage : BaseReactPackage\(\)/);
 });
 
-test('mobile/preferences uses synchronous writes and delivers live playback log updates', async () => {
+test('withAndroidQuickControls generates Quick Settings Tile, Home Screen Widget, Sunrise Alarm and patches idempotently', () => {
+  const sampleMainActivity = `package com.rogersau.sleepsounds
+
+import android.os.Build
+import android.os.Bundle
+import com.facebook.react.ReactActivity
+
+class MainActivity : ReactActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    setTheme(R.style.AppTheme);
+    super.onCreate(null)
+  }
+
+  override fun getMainComponentName(): String = "main"
+}
+`;
+  const patchedActivity = patchMainActivity(sampleMainActivity);
+  assert.match(patchedActivity, /import android\.content\.Intent/);
+  assert.match(patchedActivity, /QuickControlsBridge\.handleIntent\(intent\)/);
+  assert.match(patchedActivity, /override fun onNewIntent\(intent: Intent\)/);
+  assert.equal(patchMainActivity(patchedActivity), patchedActivity);
+
+  const sampleManifest = {
+    manifest: {
+      application: [{ $: { 'android:name': '.MainApplication' } }],
+    },
+  };
+  patchAndroidManifest(sampleManifest, 'com.rogersau.sleepsounds');
+  patchAndroidManifest(sampleManifest, 'com.rogersau.sleepsounds');
+  const app = sampleManifest.manifest.application[0];
+  assert.equal(app.service.length, 1);
+  assert.equal(app.service[0].$['android:name'], '.SleepSoundsTileService');
+  assert.equal(app.service[0].$['android:permission'], 'android.permission.BIND_QUICK_SETTINGS_TILE');
+  assert.equal(app.receiver.length, 2);
+  assert.equal(app.receiver[0].$['android:name'], '.SleepSoundsWidgetProvider');
+  assert.equal(app.receiver[1].$['android:name'], '.SunriseAlarmReceiver');
+
+  const proguard = patchQuickProguardRules('-keep class foo { *; }\n', 'com.rogersau.sleepsounds');
+  assert.match(proguard, /SleepSoundsTileService/);
+  assert.match(proguard, /SleepSoundsWidgetProvider/);
+  assert.match(proguard, /SunriseAlarmReceiver/);
+  assert.equal(patchQuickProguardRules(proguard, 'com.rogersau.sleepsounds'), proguard);
+
+  const tileKt = renderTileService('com.rogersau.sleepsounds');
+  assert.match(tileKt, /class SleepSoundsTileService : TileService\(\)/);
+  assert.match(tileKt, /UPSIDE_DOWN_CAKE/);
+  assert.match(tileKt, /startActivityAndCollapse\(pendingIntent\)/);
+
+  const widgetKt = renderWidgetProvider('com.rogersau.sleepsounds');
+  assert.match(widgetKt, /class SleepSoundsWidgetProvider : AppWidgetProvider\(\)/);
+  assert.match(widgetKt, /ACTION_WIDGET_TOGGLE/);
+
+  const bridgeKt = renderQuickControlsBridge('com.rogersau.sleepsounds');
+  assert.match(bridgeKt, /setAndAllowWhileIdle/);
+  assert.match(bridgeKt, /hasActiveReactInstance/);
+
+  const alarmKt = renderSunriseAlarmReceiver('com.rogersau.sleepsounds');
+  assert.match(alarmKt, /class SunriseAlarmReceiver : BroadcastReceiver\(\)/);
+});
+
+test('mobile/preferences uses synchronous writes and persists tones, tinnitus, sunrise, and live logs', async () => {
   const files = new Map();
   let asyncWriteCalls = 0;
 
@@ -102,6 +174,22 @@ test('mobile/preferences uses synchronous writes and delivers live playback log 
     prefs.saveIgnoreExternalPause(true);
     prefs.saveModulation('gentle');
     prefs.saveBoost(135);
+    prefs.saveTones([40, 0, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    prefs.saveTinnitus({
+      enabled: true,
+      level: 55,
+      noiseType: 'pink',
+      notchHz: 5250,
+      bandwidthOctaves: 0.5,
+      notchAmbient: true,
+    });
+    prefs.saveSunriseSettings({
+      enabled: true,
+      wakeAt: '06:45',
+      fadeMinutes: 10,
+      soundPreset: 'stream',
+    });
+    prefs.saveTimerSettings({ minutes: 0, fadeSeconds: 60, stopAt: '23:15' });
 
     assert.equal(asyncWriteCalls, 0);
     assert.deepEqual(seen, [1, 2, 3]);
@@ -113,6 +201,28 @@ test('mobile/preferences uses synchronous writes and delivers live playback log 
     assert.equal(prefs.readIgnoreExternalPause(), true);
     assert.equal(prefs.readModulation(), 'gentle');
     assert.equal(prefs.readBoost(), 135);
+    assert.equal(prefs.readTones()[0], 40);
+    assert.equal(prefs.readTones()[2], 25);
+    assert.deepEqual(prefs.readTinnitus(), {
+      enabled: true,
+      level: 55,
+      noiseType: 'pink',
+      notchHz: 5250,
+      bandwidthOctaves: 0.5,
+      notchAmbient: true,
+    });
+    assert.deepEqual(prefs.readSunriseSettings(), {
+      enabled: true,
+      wakeAt: '06:45',
+      fadeMinutes: 10,
+      soundPreset: 'stream',
+    });
+    assert.deepEqual(prefs.readTimerSettings(), {
+      minutes: 0,
+      fadeSeconds: 60,
+      stopAt: '23:15',
+    });
+
     prefs.saveBoost(999);
     assert.equal(prefs.readBoost(), 150);
 

@@ -1,0 +1,5 @@
+- Per-sound high-frequency softening (low-pass filter) on every active sound tile
+- Custom notched-noise tinnitus masker with notch frequency (500–10,000 Hz), octave bandwidth, pitch-match tone, and ambient notching
+- Clock-time sleep timer ("stop at HH:MM") with fade-out up to 5 minutes
+- Gentle sunrise wake-up fade-in with scheduled Android wake alarm and 15s preview
+- Android Quick Settings tile and Home Screen widget to toggle your favourite mix in one tap

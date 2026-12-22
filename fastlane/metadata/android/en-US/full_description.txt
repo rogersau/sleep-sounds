@@ -1,10 +1,12 @@
-Sleep Sounds is a calm, offline-first ambient sound mixer built for sleep and focus—with no accounts, no ads, no trackers, and no internet required.
+Sleep Sounds is a calm, offline-first ambient sound mixer and tinnitus masker built for sleep and focus—with no accounts, no ads, no trackers, and no internet required.
 
 Features:
 * 12 bundled sounds: Rain, Ocean surf, Fireplace, Forest stream, Thunder, Night jungle, Airplane cabin, Train, Coffee shop, and Pink, Brown, and White noise
 * Tactile full-tile mixer: Tap any sound to toggle it and drag horizontally across the tile to adjust its volume
-* Quick presets & category filters (Nature, Ambience, Noise) plus one-tap clear
-* Personal saved mixes with favorites, renaming, and volume boost recall
-* Sleep timer (15–120 minutes) with smooth fade-out
-* Volume modulation (Off, Subtle, Gentle, Deep) using slow out-of-phase LFOs so layered sounds drift naturally
-* Built for overnight listening: Ignore headphone pause toggle, automatic recovery after brief Bluetooth or audio drops, gentle fade-in on auto-resume, and an on-device playback log
+* Per-sound high-frequency softening: Smooth low-pass filter on each active sound to soften bright hiss or crackles
+* Custom notched-noise tinnitus masker: Adjustable notch frequency (500–10,000 Hz), octave bandwidth (0.25–1.5 oct), noise colour (pink, white, brown), quiet pitch-matching sine tone, and optional ambient mix notching
+* Sleep timer & gentle sunrise wake-up: Stop after a duration (15–120 min) or at a clock time (HH:MM) with fade-out up to 5 minutes, plus optional sunrise wake-up fade-in
+* One-tap Android Quick Settings tile & Home Screen widget to toggle your favourite saved mix
+* Personal saved mixes with favorites, renaming, volume boost, and tone recall
+* Volume modulation (Off, Subtle, Gentle, Deep) using slow out-of-phase LFOs
+* Built for overnight listening: Partial wake lock, ignore headphone pause toggle, automatic recovery after brief Bluetooth or audio drops, and an opt-in diagnostics log

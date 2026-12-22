@@ -1,8 +1,12 @@
 import { DEFAULT_LEVELS, restoreLevels, savedMix } from '../dist/sound-library.js';
 import {
-  DEFAULT_TIMER, restoreTimerSettings, restorePersonalMixes, serializePersonalMixes,
-  type TimerSettings, type PersonalMix,
+  DEFAULT_SUNRISE, DEFAULT_TIMER, restorePersonalMixes, restoreSunriseSettings, restoreTimerSettings,
+  serializePersonalMixes, type PersonalMix, type SunriseSettings, type TimerSettings,
 } from '../dist/session-settings.js';
+import {
+  DEFAULT_TINNITUS, DEFAULT_TONES, restoreTinnitusSettings, restoreTones, serializeTones,
+  type TinnitusSettings, type Tones,
+} from './audioDsp.js';
 import type { Levels } from './mix';
 
 const MIX_KEY = 'sleepSoundsMixV8';
@@ -139,6 +143,9 @@ type SavedOptions = {
   modulation?: ModulationMode;
   showPlaybackLog?: boolean;
   boost?: number;
+  tones?: Record<string, number>;
+  tinnitus?: TinnitusSettings;
+  sunrise?: SunriseSettings;
 };
 
 function readOptions(): SavedOptions {
@@ -194,4 +201,31 @@ export function readBoost(): number {
 export function saveBoost(boost: number) {
   const clamped = Math.round(Math.max(100, Math.min(150, Number(boost) || 100)));
   writeOptions({ boost: clamped });
+}
+
+export function readTones(): Tones {
+  const value = readOptions().tones;
+  return value ? restoreTones(value) : DEFAULT_TONES;
+}
+
+export function saveTones(tones: Tones) {
+  writeOptions({ tones: serializeTones(tones) });
+}
+
+export function readTinnitus(): TinnitusSettings {
+  const value = readOptions().tinnitus;
+  return value ? restoreTinnitusSettings(value) : { ...DEFAULT_TINNITUS };
+}
+
+export function saveTinnitus(tinnitus: TinnitusSettings) {
+  writeOptions({ tinnitus: restoreTinnitusSettings(tinnitus) });
+}
+
+export function readSunriseSettings(): SunriseSettings {
+  const value = readOptions().sunrise;
+  return value ? restoreSunriseSettings(value) : { ...DEFAULT_SUNRISE };
+}
+
+export function saveSunriseSettings(sunrise: SunriseSettings) {
+  writeOptions({ sunrise: restoreSunriseSettings(sunrise) });
 }
